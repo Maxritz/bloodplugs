@@ -4527,6 +4527,36 @@
     "implementation_note": "O/Down candidate only; other projections frozen v3; no automatic promotion",
     "final_action": "retain frozen v3 combined-kl-g32; candidate does not pass independent quality gates across v4 corpora; stop optimisation cycle"
   },
+  "post_run_review": {
+    "status": "v5 optimisation cycle closed; frozen v3 combined-kl-g32 retained; production promotion remains blocked",
+    "validation_corpora_qualification": {
+      "statement": "The v4 corpora (WikiText-103 test, PTB validation, Gutenberg Pride and Prejudice) were not used in v5 calibration or screening, but they were already evaluated in v4. They are held out from v5 fitting, not globally unseen or blind evaluation material for the overall optimisation programme.",
+      "recommendation": "Future work requires a genuinely new blind evaluation corpus rather than repeated tuning against the same validation history."
+    },
+    "runtime_qualification": {
+      "selected_candidate": "E2",
+      "full_decode_forward_latency_ratios": {
+        "E1": 1.0564366099994924,
+        "E2": 1.0492765273160438,
+        "E3": 1.0517857142983966,
+        "E4": 1.1561361200243383
+      },
+      "full_decode_forward_latency_max_ratio": 1.05,
+      "selected_ratio": 1.0492765273160438,
+      "margin_below_threshold": 0.0007234726839562278,
+      "measurement_protocol": "bench_full_forward: 2 warmups + 9 sequential single-token W4 forwards, median of host wall-clock samples; individual samples and dispersion were not preserved in this run.",
+      "interpretation": "E2's full-decode performance screening pass is marginal and near-threshold/inconclusive; E1-E3 have structurally identical kernels to control and their ~1.05 ratios are within documented v4 full-forward timing variance. No proven end-to-end performance improvement is claimed.",
+      "e4_note": "E4's runtime overhead is materially real (O/Down kernel ratio 1.466, full decode 1.156) from gather + fp16 residual GEMM + fp32 add; outlier protection has reconstruction value but the current implementation is not a production path."
+    },
+    "metric_qualification": {
+      "selected_average_error_delta_pct": -11.451727879512315,
+      "equal_weight_reduction_pct": 11.451727879512315,
+      "o_error_delta_pct": -7.593612983769764,
+      "down_error_delta_pct": -15.309842775254868,
+      "statement": "Equal-weight average of the two projections' relative output-error improvements (O -7.59%, Down -15.31%); it is not an 11.45% reduction in overall model error."
+    },
+    "authorised_next_step": "Further work only under a materially different hypothesis and a genuinely new blind evaluation corpus; do not start another v6 variation of AWQ alpha, clipping thresholds, or O/Down channel selection. Keep v3 frozen reference, retain v5 results, leave production promotion blocked."
+  },
   "production_unchanged": {
     "kernel_engine": true,
     "selector": true,

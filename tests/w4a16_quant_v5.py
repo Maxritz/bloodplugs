@@ -898,6 +898,36 @@ def main() -> int:
             decision = {"selected_candidate": None, "final_action": "retain frozen v3 combined-kl-g32 and stop this optimisation cycle",
                         "reason": "no candidate passed the predeclared screening rules (both O/Down output errors improved >=1% average, calibration KL/top1 not materially degraded, metadata <=1% base format, O/Down kernel and full decode-forward latency <=1.05x control)"}
             log.line("no candidate met screening rules; retain frozen v3 and stop")
+        full_ratios = {e: experiments[e]["metrics"]["kernel_latency_ms"]["full_forward_m1_ms"] /
+                           max(experiments["E0"]["metrics"]["kernel_latency_ms"]["full_forward_m1_ms"], 1e-30)
+                       for e in ("E1", "E2", "E3", "E4")}
+        sel_ratio = full_ratios.get(selected) if selected else None
+        sel_screen = experiments[selected]["screening"] if selected else None
+        post_run_review = {
+            "status": "v5 optimisation cycle closed; frozen v3 combined-kl-g32 retained; production promotion remains blocked",
+            "validation_corpora_qualification": {
+                "statement": "The v4 corpora (WikiText-103 test, PTB validation, Gutenberg Pride and Prejudice) were not used in v5 calibration or screening, but they were already evaluated in v4. They are held out from v5 fitting, not globally unseen or blind evaluation material for the overall optimisation programme.",
+                "recommendation": "Future work requires a genuinely new blind evaluation corpus rather than repeated tuning against the same validation history.",
+            },
+            "runtime_qualification": {
+                "selected_candidate": selected,
+                "full_decode_forward_latency_ratios": {k: float(v) for k, v in full_ratios.items()},
+                "full_decode_forward_latency_max_ratio": 1.05,
+                "selected_ratio": None if sel_ratio is None else float(sel_ratio),
+                "margin_below_threshold": None if sel_ratio is None else float(1.05 - sel_ratio),
+                "measurement_protocol": "bench_full_forward: 2 warmups + 9 sequential single-token W4 forwards, median of host wall-clock samples; individual samples and dispersion were not preserved in this run.",
+                "interpretation": "E2's full-decode performance screening pass is marginal and near-threshold/inconclusive; E1-E3 have structurally identical kernels to control and their ~1.05 ratios are within documented v4 full-forward timing variance. No proven end-to-end performance improvement is claimed.",
+                "e4_note": "E4's runtime overhead is materially real (O/Down kernel ratio 1.466, full decode 1.156) from gather + fp16 residual GEMM + fp32 add; outlier protection has reconstruction value but the current implementation is not a production path.",
+            },
+            "metric_qualification": {
+                "selected_average_error_delta_pct": None if sel_screen is None else float(sel_screen["avg_error_delta_pct"]),
+                "equal_weight_reduction_pct": None if sel_screen is None else float(-sel_screen["avg_error_delta_pct"]),
+                "o_error_delta_pct": None if sel_screen is None else float(sel_screen["o_error_delta_pct"]),
+                "down_error_delta_pct": None if sel_screen is None else float(sel_screen["down_error_delta_pct"]),
+                "statement": "Equal-weight average of the two projections' relative output-error improvements (O -7.59%, Down -15.31%); it is not an 11.45% reduction in overall model error.",
+            },
+            "authorised_next_step": "Further work only under a materially different hypothesis and a genuinely new blind evaluation corpus; do not start another v6 variation of AWQ alpha, clipping thresholds, or O/Down channel selection. Keep v3 frozen reference, retain v5 results, leave production promotion blocked.",
+        }
         report = {
             "format": "bloodplugs.w4a16-v5-experiment-report",
             "schema_version": 1,
@@ -944,6 +974,7 @@ def main() -> int:
             "experiments": experiments,
             "outlier_selection_E4": outlier_summary["E4"],
             "decision": decision,
+            "post_run_review": post_run_review,
             "production_unchanged": {"kernel_engine": True, "selector": True, "int4_c8_blob": True, "w4a16_blob": True},
             "provenance": {"gpu": "AMD Radeon RX 6700 XT gfx1031",
                            "toolchain": "ROCm 10, AMD clang 24.0.0git; bloodplugs.dll; kernels/w4a16_eval_ops.hip; tests/w4a16_quant_v5.py",

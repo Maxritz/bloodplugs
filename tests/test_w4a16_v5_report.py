@@ -238,7 +238,39 @@ def main() -> int:
                 gate["strict"] == (q["ppl_delta_pct"] <= 5.0 and q["kl_mean"] <= 0.05 and q["top1_agreement"] >= 0.95) and
                 t["tail_kl_mean"] >= 0.0
             )
-        check("selected-candidate independent validation uses untouched v4 corpora with unchanged gates", iv_ok)
+        check("selected-candidate validation uses v4 corpora (held out from v5 fitting) with unchanged gates", iv_ok)
+
+    # 5c. post-run review qualifications recorded
+    pr = r.get("post_run_review", {})
+    e0_full = exps["E0"]["metrics"]["kernel_latency_ms"]["full_forward_m1_ms"]
+    ratios = {e: exps[e]["metrics"]["kernel_latency_ms"]["full_forward_m1_ms"] / e0_full
+              for e in ("E1", "E2", "E3", "E4")}
+    rq = pr.get("runtime_qualification", {})
+    mq = pr.get("metric_qualification", {})
+    vq = pr.get("validation_corpora_qualification", {})
+    rev_ok = (
+        "cycle closed" in pr.get("status", "") and "retained" in pr.get("status", "") and
+        "held out from v5 fitting" in vq.get("statement", "") and
+        "not globally unseen" in vq.get("statement", "") and
+        "genuinely new blind evaluation corpus" in vq.get("recommendation", "") and
+        rq.get("selected_candidate") == dec.get("selected_candidate") and
+        rq.get("full_decode_forward_latency_max_ratio") == 1.05 and
+        close(rq.get("selected_ratio"), ratios[dec["selected_candidate"]]) and
+        close(rq.get("margin_below_threshold"), 1.05 - ratios[dec["selected_candidate"]]) and
+        all(close(rq["full_decode_forward_latency_ratios"][e], ratios[e]) for e in ratios) and
+        "median" in rq.get("measurement_protocol", "") and "not preserved" in rq.get("measurement_protocol", "") and
+        "near-threshold/inconclusive" in rq.get("interpretation", "") and
+        "No proven end-to-end performance improvement" in rq.get("interpretation", "") and
+        "not a production path" in rq.get("e4_note", "") and
+        close(mq.get("selected_average_error_delta_pct"), exps[dec["selected_candidate"]]["screening"]["avg_error_delta_pct"]) and
+        close(mq.get("equal_weight_reduction_pct"), -exps[dec["selected_candidate"]]["screening"]["avg_error_delta_pct"]) and
+        "Equal-weight average" in mq.get("statement", "") and
+        "not an 11.45% reduction in overall model error" in mq.get("statement", "") and
+        "genuinely new blind evaluation corpus" in pr.get("authorised_next_step", "") and
+        "do not start another v6 variation" in pr.get("authorised_next_step", "") and
+        "AWQ alpha, clipping thresholds, or O/Down channel selection" in pr.get("authorised_next_step", "")
+    )
+    check("post-run review qualifications recorded (v5-held-out vs globally unseen, marginal E2 runtime, equal-weight metric caveat, cycle closure)", rev_ok)
 
     # 6. log + docs consistency
     log_ok = LOG.exists() and all(f"[{e}]" in LOG.read_text(encoding="utf-8") for e in REQUIRED_EXPS)
@@ -253,12 +285,16 @@ def main() -> int:
         "combined-kl-g32", "E0", "E1", "E2", "E3", "E4", "Robust AWQ", "Adaptive clipping",
         "Combined reconstruction", "Outlier protection", "outlier", "projection",
         "No W4A8/W4A4", "production", "No automatic production promotion",
+        "held out from v5 fitting", "not globally unseen", "near-threshold and inconclusive",
+        "not a proven end-to-end performance improvement", "equal-weight average",
+        "not an 11.45% reduction in overall model error", "genuinely new blind evaluation corpus",
+        "Do not start v6", "cycle v5 is complete/closed",
     ])
     if not passed:
         doc_ok &= "retain" in doc.lower() and ("stop" in doc.lower() or "cycle" in doc.lower())
     else:
         doc_ok &= dec["selected_candidate"] in doc
-    check("v5 doc records the five experiments, metrics, and engineering decision", doc_ok)
+    check("v5 doc records the five experiments, metrics, review qualifications and engineering decision", doc_ok)
 
     print(f"W4A16 V5 REPORT: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
