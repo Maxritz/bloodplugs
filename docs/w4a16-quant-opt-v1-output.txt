@@ -1,0 +1,98 @@
+W4A16 Quality Optimisation v1 (native HIP/Blood, no torch)
+started 2026-12-27T18:59:36Z
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+calibration=WikiText-2 train split (raw text) text_sha256=9e9fa1ad55b1c2c95b08e37dd8e653f638fac2c6de904b79e813611eefbc985f tokens=16384 (test split never used for calibration)
+held-out tokens: cached C:\Users\rr\Desktop\sources\bloodplugs\data\wikitext-2\test.txt sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0; evaluation budget 32768 tokens
+wikitext tokens: cached 299668 tokens, text sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0
+held-out eval: 16 windows x 2048 = 32752 predicted tokens
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 19.3s (logits buffers 2 x 1.05 GB)
+calibration activation stats: 80 layer/projection inputs from 8 x 2048 = 16384 train-split tokens in 18.5s
+[sym-g32-absmax] mode=1 G=32 rule=absmax act_weighted=False
+[sym-g32-absmax] PPL=14.8393 (Q8 12.7604, delta +16.29%) KL=0.13919 top1=81.38% top5set=24.37% hiddenL15=32.73% wRMS=9.98% bpw=4.500 gate strict=False lenient=False (68.2s)
+[sym-g32-absmax] perf gate 8192x2048: decode M1=0.0640 ms M8=0.1495 ms; prefill M128=0.3410 ms M512=1.2419 ms
+[asym-g32-absmax] mode=0 G=32 rule=absmax act_weighted=False
+[asym-g32-absmax] PPL=14.1837 (Q8 12.7604, delta +11.15%) KL=0.09758 top1=84.08% top5set=31.74% hiddenL15=26.58% wRMS=8.21% bpw=5.000 gate strict=False lenient=False (71.7s)
+[asym-g32-absmax] perf gate 8192x2048: decode M1=0.0909 ms M8=0.1819 ms; prefill M128=0.3351 ms M512=1.2370 ms
+[sym-g64-absmax] mode=1 G=64 rule=absmax act_weighted=False
+[sym-g64-absmax] PPL=15.4620 (Q8 12.7604, delta +21.17%) KL=0.17805 top1=79.27% top5set=20.41% hiddenL15=34.45% wRMS=11.18% bpw=4.250 gate strict=False lenient=False (66.8s)
+[sym-g64-absmax] perf gate 8192x2048: decode M1=0.0620 ms M8=0.1461 ms; prefill M128=0.3364 ms M512=1.2397 ms
+[sym-g128-absmax] mode=1 G=128 rule=absmax act_weighted=False
+[sym-g128-absmax] PPL=16.1846 (Q8 12.7604, delta +26.84%) KL=0.23205 top1=76.86% top5set=16.23% hiddenL15=38.86% wRMS=12.34% bpw=4.125 gate strict=False lenient=False (65.9s)
+[sym-g128-absmax] perf gate 8192x2048: decode M1=0.0611 ms M8=0.1448 ms; prefill M128=0.3362 ms M512=1.2417 ms
+[asym-g64-absmax] mode=0 G=64 rule=absmax act_weighted=False
+[asym-g64-absmax] PPL=14.6402 (Q8 12.7604, delta +14.73%) KL=0.12634 top1=82.12% top5set=26.60% hiddenL15=29.87% wRMS=9.33% bpw=4.500 gate strict=False lenient=False (70.9s)
+[asym-g64-absmax] perf gate 8192x2048: decode M1=0.0916 ms M8=0.1825 ms; prefill M128=0.3379 ms M512=1.2458 ms
+[asym-g128-absmax] mode=0 G=128 rule=absmax act_weighted=False
+[asym-g128-absmax] PPL=15.7555 (Q8 12.7604, delta +23.47%) KL=0.18865 top1=78.63% top5set=20.42% hiddenL15=36.16% wRMS=10.42% bpw=4.250 gate strict=False lenient=False (73.2s)
+[asym-g128-absmax] perf gate 8192x2048: decode M1=0.1110 ms M8=0.2172 ms; prefill M128=0.3581 ms M512=1.2659 ms
+[sym-g32-rowalpha] mode=1 G=32 rule=row_alpha act_weighted=False
+[sym-g32-rowalpha] PPL=15.6049 (Q8 12.7604, delta +22.29%) KL=0.17461 top1=79.26% top5set=21.00% hiddenL15=30.48% wRMS=9.56% bpw=4.500 gate strict=False lenient=False (117.5s)
+[sym-g32-rowalpha] perf gate 8192x2048: decode M1=0.0652 ms M8=0.1487 ms; prefill M128=0.3394 ms M512=1.2421 ms
+[sym-g32-actrowalpha] mode=1 G=32 rule=row_alpha act_weighted=True
+[sym-g32-actrowalpha] PPL=14.4418 (Q8 12.7604, delta +13.18%) KL=0.11285 top1=82.94% top5set=28.55% hiddenL15=26.42% wRMS=9.68% bpw=4.500 gate strict=False lenient=False (122.6s)
+[sym-g32-actrowalpha] perf gate 8192x2048: decode M1=0.0643 ms M8=0.1500 ms; prefill M128=0.3392 ms M512=1.2439 ms
+[sym-g32-gmse] mode=1 G=32 rule=group_mse act_weighted=False
+[sym-g32-gmse] PPL=15.2749 (Q8 12.7604, delta +19.71%) KL=0.14602 top1=80.97% top5set=23.48% hiddenL15=28.54% wRMS=8.95% bpw=4.500 gate strict=False lenient=False (115.6s)
+[sym-g32-gmse] perf gate 8192x2048: decode M1=0.0644 ms M8=0.1497 ms; prefill M128=0.3462 ms M512=1.2441 ms
+[sym-g32-actgmse] mode=1 G=32 rule=group_mse act_weighted=True
+[sym-g32-actgmse] PPL=15.2737 (Q8 12.7604, delta +19.70%) KL=0.12905 top1=81.82% top5set=26.25% hiddenL15=25.13% wRMS=9.30% bpw=4.500 gate strict=False lenient=False (121.8s)
+[sym-g32-actgmse] perf gate 8192x2048: decode M1=0.0648 ms M8=0.1462 ms; prefill M128=0.3372 ms M512=1.2414 ms
+[asym-g32-gmse] mode=0 G=32 rule=group_mse act_weighted=False
+[asym-g32-gmse] PPL=14.1837 (Q8 12.7604, delta +11.15%) KL=0.09474 top1=84.14% top5set=31.89% hiddenL15=25.80% wRMS=7.97% bpw=5.000 gate strict=False lenient=False (133.5s)
+[asym-g32-gmse] perf gate 8192x2048: decode M1=0.0951 ms M8=0.1837 ms; prefill M128=0.3436 ms M512=1.2523 ms
+[asym-g32-actgmse] mode=0 G=32 rule=group_mse act_weighted=True
+[asym-g32-actgmse] PPL=14.0305 (Q8 12.7604, delta +9.95%) KL=0.08481 top1=84.71% top5set=34.01% hiddenL15=24.84% wRMS=8.12% bpw=5.000 gate strict=False lenient=False (139.0s)
+[asym-g32-actgmse] perf gate 8192x2048: decode M1=0.0936 ms M8=0.1908 ms; prefill M128=0.3540 ms M512=1.2510 ms
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-quant-opt-v1-report.json
+done in 1212.7s
+W4A16 Quality Optimisation v1 (native HIP/Blood, no torch)
+started 2026-12-27T19:20:26Z
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+calibration=WikiText-2 train split (raw text) text_sha256=9e9fa1ad55b1c2c95b08e37dd8e653f638fac2c6de904b79e813611eefbc985f tokens=16384 (test split never used for calibration)
+held-out tokens: cached C:\Users\rr\Desktop\sources\bloodplugs\data\wikitext-2\test.txt sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0; evaluation budget 32768 tokens
+wikitext tokens: cached 299668 tokens, text sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0
+held-out eval: 16 windows x 2048 = 32752 predicted tokens
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 18.7s (logits buffers 2 x 1.05 GB)
+calibration activation stats: 80 layer/projection inputs from 8 x 2048 = 16384 train-split tokens in 17.8s
+[asym-g64-actgmse] mode=0 G=64 rule=group_mse act_weighted=True
+[asym-g64-actgmse] PPL=14.2959 (Q8 12.7604, delta +12.03%) KL=0.11353 top1=83.00% top5set=28.25% hiddenL15=27.68% wRMS=9.19% bpw=4.500 gate strict=False lenient=False (139.7s)
+[asym-g64-actgmse] perf gate 8192x2048: decode M1=0.0957 ms M8=0.1862 ms; prefill M128=0.3420 ms M512=1.2514 ms
+[asym-g128-actgmse] mode=0 G=128 rule=group_mse act_weighted=True
+[asym-g128-actgmse] PPL=15.0633 (Q8 12.7604, delta +18.05%) KL=0.14912 top1=80.83% top5set=24.55% hiddenL15=31.40% wRMS=10.11% bpw=4.250 gate strict=False lenient=False (126.1s)
+[asym-g128-actgmse] perf gate 8192x2048: decode M1=0.1144 ms M8=0.2131 ms; prefill M128=0.3632 ms M512=1.2679 ms
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-quant-opt-v1-report.json
+done in 310.2s

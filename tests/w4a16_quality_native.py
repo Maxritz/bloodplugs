@@ -82,8 +82,8 @@ lib.bloodplugs_sync.restype = I32; lib.bloodplugs_sync.argtypes = []
 
 
 class Log:
-    def __init__(self, path: Path):
-        self.f = path.open("w", encoding="utf-8")
+    def __init__(self, path: Path, append: bool = False):
+        self.f = path.open("a" if append else "w", encoding="utf-8")
         self.t0 = time.time()
 
     def line(self, s=""):
@@ -227,7 +227,7 @@ def quantize_w4(w32: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 class NativeModel:
-    def __init__(self, model_path: str, log: Log, max_t: int = CTX):
+    def __init__(self, model_path: str, log: Log, max_t: int = CTX, w4_quant=None):
         if int(lib.bloodplugs_init()) != 0:
             raise RuntimeError("bloodplugs_init failed")
         lib.bloodplugs_set_w4a16_enabled(1)
@@ -237,6 +237,9 @@ class NativeModel:
         self.hip = H.hip
         self.gguf = GGUFReader(model_path)
         self.tensors = {t.name: t for t in self.gguf.tensors}
+        self.w4_quant = w4_quant
+        self.zero_dummy = dalloc(64)
+        dwrite(self.zero_dummy, np.zeros(16, dtype=np.float32))
         t0 = time.time()
         # token embeddings / tied LM head
         emb = self.deq("token_embd.weight")
@@ -257,37 +260,17 @@ class NativeModel:
         # projection weights: Q8-dequantised FP16 and W4A16 packed + transposed scales
         self.q8 = []
         self.w4 = []
-        qerrs = {}
+        self.w4_stats = []
         for l in range(LAYERS):
-            dq = self.deq(f"blk.{l}.attn_q.weight")
-            dk = self.deq(f"blk.{l}.attn_k.weight")
-            dv = self.deq(f"blk.{l}.attn_v.weight")
-            do = self.deq(f"blk.{l}.attn_output.weight")
-            dg = self.deq(f"blk.{l}.ffn_gate.weight")
-            du = self.deq(f"blk.{l}.ffn_up.weight")
-            dd = self.deq(f"blk.{l}.ffn_down.weight")
-            assert dq.shape == (2048, 2048) and dk.shape == (512, 2048) and dv.shape == (512, 2048)
-            assert do.shape == (2048, 2048) and dg.shape == (8192, 2048) and du.shape == (8192, 2048)
-            assert dd.shape == (2048, 8192), dd.shape
-            mats = {
-                "qkv": np.concatenate([dq, dk, dv], axis=0),
-                "o": do, "gate": dg, "up": du, "down": dd,
-            }
-            q8l, w4l = {}, {}
+            mats = self.load_layer_mats(l)
+            q8l = {}
             for name, w in mats.items():
                 p = dalloc(w.nbytes // 2)
                 dwrite(p, w.astype(np.float16))
                 q8l[name] = p
-                packed, sc = quantize_w4(w)
-                pw = dalloc(packed.nbytes); dwrite(pw, packed)
-                ps = dalloc(sc.nbytes); dwrite(ps, sc)
-                w4l[name] = (pw, ps)
-                diff = (w * 0 + 1)  # no-op to keep branchless; weight error reported elsewhere
             self.q8.append(q8l)
-            self.w4.append(w4l)
+            self.w4.append(self.build_w4_layer(l, mats))
             self.log.line(f"loaded layer {l+1}/{LAYERS} weights (Q8-ref fp16 + W4A16 packed/scales)")
-        self.zero_dummy = dalloc(64)
-        dwrite(self.zero_dummy, np.zeros(16, dtype=np.float32))
         # reusable activation buffers for max_t
         T = max_t
         self.ids = dalloc(T * 4)
@@ -324,6 +307,67 @@ class NativeModel:
         a = quants.dequantize(t.data, t.tensor_type)
         return np.ascontiguousarray(a, dtype=np.float32)
 
+    def load_layer_mats(self, l: int) -> dict[str, np.ndarray]:
+        dq = self.deq(f"blk.{l}.attn_q.weight")
+        dk = self.deq(f"blk.{l}.attn_k.weight")
+        dv = self.deq(f"blk.{l}.attn_v.weight")
+        do = self.deq(f"blk.{l}.attn_output.weight")
+        dg = self.deq(f"blk.{l}.ffn_gate.weight")
+        du = self.deq(f"blk.{l}.ffn_up.weight")
+        dd = self.deq(f"blk.{l}.ffn_down.weight")
+        assert dq.shape == (2048, 2048) and dk.shape == (512, 2048) and dv.shape == (512, 2048)
+        assert do.shape == (2048, 2048) and dg.shape == (8192, 2048) and du.shape == (8192, 2048)
+        assert dd.shape == (2048, 8192), dd.shape
+        return {
+            "qkv": np.concatenate([dq, dk, dv], axis=0),
+            "o": do, "gate": dg, "up": du, "down": dd,
+        }
+
+    def build_w4_layer(self, l: int, mats: dict[str, np.ndarray]):
+        w4l, stats = {}, {}
+        for name, w in mats.items():
+            if self.w4_quant is None:
+                packed, sc = quantize_w4(w)
+                zeros_t = None
+                mode = 1
+                st = None
+            else:
+                q = self.w4_quant(w, name, l)
+                packed = q["packed"]
+                sc = q["scales_t"]
+                zeros_t = q.get("zeros_t")
+                mode = int(q["mode"])
+                st = q.get("stats")
+            pw = dalloc(packed.nbytes); dwrite(pw, packed)
+            ps = dalloc(sc.nbytes); dwrite(ps, sc)
+            pz = 0
+            if zeros_t is not None:
+                pz = dalloc(zeros_t.nbytes); dwrite(pz, zeros_t)
+            w4l[name] = (pw, ps, pz, mode)
+            stats[name] = st
+        self.w4_stats.append(stats)
+        return w4l
+
+    def free_w4(self):
+        for layer in self.w4:
+            for pw, ps, pz, _mode in layer.values():
+                assert int(lib.bloodplugs_dev_free(pw)) == 0
+                assert int(lib.bloodplugs_dev_free(ps)) == 0
+                if pz:
+                    assert int(lib.bloodplugs_dev_free(pz)) == 0
+        self.w4 = []
+        self.w4_stats = []
+
+    def requantize_w4(self, w4_quant):
+        """Replace all W4 projection buffers without reloading Q8 reference weights."""
+        self.free_w4()
+        self.w4_quant = w4_quant
+        for l in range(LAYERS):
+            mats = self.load_layer_mats(l)
+            self.w4.append(self.build_w4_layer(l, mats))
+        # build_w4_layer appended one stats dict per layer
+        assert len(self.w4_stats) == LAYERS
+
     def upload_f32(self, name: str) -> int:
         t = self.tensors[name]
         a = quants.dequantize(t.data, t.tensor_type).astype(np.float32).reshape(-1)
@@ -338,14 +382,16 @@ class NativeModel:
         if variant == "q8":
             rc = int(lib.bloodplugs_dev_gemm_f16(a_ptr, self.q8[layer][name], c_ptr, T, N, K))
         else:
-            wp, sp = self.w4[layer][name]
-            rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, self.zero_dummy, c_ptr,
-                                                     T, N, K, 32, 1, 4))
+            wp, sp, pz, mode = self.w4[layer][name]
+            zp = pz if mode == 0 else self.zero_dummy
+            rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, c_ptr,
+                                                     T, N, K, 32, mode, 4))
         if rc != 0:
             raise RuntimeError(f"projection {variant} layer {layer} {name} failed rc={rc}")
 
     def forward(self, variant: str, ids_list: list[int], logits_dst: int,
-                save_layers: bool = False, capture_proj: bool = False) -> dict:
+                save_layers: bool = False, capture_proj: bool = False,
+                input_hook=None) -> dict:
         T = len(ids_list)
         assert T <= self.max_t
         ids_np = np.asarray(ids_list, dtype=np.int32)
@@ -361,6 +407,8 @@ class NativeModel:
                          [GP.ptr_arg(self.x), GP.ptr_arg(self.attn_norm[l]), GP.ptr_arg(self.h),
                           ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
             Nqkv = (NH + 2 * NKV) * HD
+            if input_hook is not None and variant == "q8":
+                input_hook(l, "qkv", self.h, T, Nqkv, HIDDEN)
             self.proj(variant, l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN))
@@ -389,6 +437,8 @@ class NativeModel:
                               ctypes.c_uint64(T), ctypes.c_uint64(h * HD),
                               ctypes.c_uint64(HIDDEN), ctypes.c_uint64(HD)])
             # O projection + residual
+            if input_hook is not None and variant == "q8":
+                input_hook(l, "o", self.attn_out, T, HIDDEN, HIDDEN)
             self.proj(variant, l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN))
@@ -398,15 +448,21 @@ class NativeModel:
             self.klaunch("eval_rmsnorm_kernel", T, 256,
                          [GP.ptr_arg(self.x), GP.ptr_arg(self.ffn_norm[l]), GP.ptr_arg(self.h),
                           ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+            if input_hook is not None and variant == "q8":
+                input_hook(l, "gate", self.h, T, FFN, HIDDEN)
             self.proj(variant, l, "gate", self.h, self.gate_f32, T, FFN, HIDDEN)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "gate", self.h, self.gate_f32, T, FFN, HIDDEN))
+            if input_hook is not None and variant == "q8":
+                input_hook(l, "up", self.h, T, FFN, HIDDEN)
             self.proj(variant, l, "up", self.h, self.up_f32, T, FFN, HIDDEN)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "up", self.h, self.up_f32, T, FFN, HIDDEN))
             self.klaunch("eval_silu_mul_kernel", min((T * FFN + 255) // 256, 65535), 256,
                          [GP.ptr_arg(self.gate_f32), GP.ptr_arg(self.up_f32), GP.ptr_arg(self.act),
                           ctypes.c_uint64(T * FFN)])
+            if input_hook is not None and variant == "q8":
+                input_hook(l, "down", self.act, T, HIDDEN, FFN)
             self.proj(variant, l, "down", self.act, self.down_f32, T, HIDDEN, FFN)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "down", self.act, self.down_f32, T, HIDDEN, FFN))
@@ -425,9 +481,10 @@ class NativeModel:
 
     def capture_error(self, layer, name, a_ptr, c_q8_ptr, T, N, K):
         # compute W4 projection on the same input and compare outputs on host
-        wp, sp = self.w4[layer][name]
-        rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, self.zero_dummy, self.scratch_proj,
-                                                 T, N, K, 32, 1, 4))
+        wp, sp, pz, mode = self.w4[layer][name]
+        zp = pz if mode == 0 else self.zero_dummy
+        rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, self.scratch_proj,
+                                                 T, N, K, 32, mode, 4))
         assert rc == 0
         rc = int(lib.bloodplugs_sync()); assert rc == 0
         q = dread(c_q8_ptr, (T, N), np.float32)
