@@ -261,6 +261,7 @@ class NativeModel:
         self.q8 = []
         self.w4 = []
         self.w4_stats = []
+        self.w4_inv_scale = []
         for l in range(LAYERS):
             mats = self.load_layer_mats(l)
             q8l = {}
@@ -300,6 +301,12 @@ class NativeModel:
         self.top_w = dalloc(T * 5 * 4)
         self.top_val = dalloc(T * 5 * 4)
         self.ids_next = dalloc(T * 4)
+        # AWQ evaluator-only activation path scratch + logit-error stats buffers
+        self.scale_buf = dalloc(T * FFN * 2)
+        self.err_mean = dalloc(T * 4)
+        self.err_max = dalloc(T * 4)
+        self.err_top1 = dalloc(T * 4)
+        self.err_top5 = dalloc(T * 4)
         self.log.line(f"model + buffers ready in {time.time()-t0:.1f}s (logits buffers 2 x {T*VOCAB*4/1e9:.2f} GB)")
 
     def deq(self, name: str) -> np.ndarray:
@@ -323,29 +330,35 @@ class NativeModel:
             "o": do, "gate": dg, "up": du, "down": dd,
         }
 
+    def _upload_w4(self, q: dict):
+        packed = q["packed"]
+        sc = q["scales_t"]
+        zeros_t = q.get("zeros_t")
+        mode = int(q.get("mode", 1 if zeros_t is None else 0))
+        pw = dalloc(packed.nbytes); dwrite(pw, packed)
+        ps = dalloc(sc.nbytes); dwrite(ps, sc)
+        pz = 0
+        if zeros_t is not None:
+            pz = dalloc(zeros_t.nbytes); dwrite(pz, zeros_t)
+        pi = 0
+        inv = q.get("inv_scale")
+        if inv is not None:
+            arr = np.ascontiguousarray(inv, dtype=np.float16)
+            pi = dalloc(arr.nbytes); dwrite(pi, arr)
+        return (pw, ps, pz, mode), pi
+
     def build_w4_layer(self, l: int, mats: dict[str, np.ndarray]):
-        w4l, stats = {}, {}
+        w4l, stats, invs = {}, {}, {}
         for name, w in mats.items():
             if self.w4_quant is None:
                 packed, sc = quantize_w4(w)
-                zeros_t = None
-                mode = 1
-                st = None
+                q = {"packed": packed, "scales_t": sc, "zeros_t": None, "mode": 1, "stats": None}
             else:
                 q = self.w4_quant(w, name, l)
-                packed = q["packed"]
-                sc = q["scales_t"]
-                zeros_t = q.get("zeros_t")
-                mode = int(q["mode"])
-                st = q.get("stats")
-            pw = dalloc(packed.nbytes); dwrite(pw, packed)
-            ps = dalloc(sc.nbytes); dwrite(ps, sc)
-            pz = 0
-            if zeros_t is not None:
-                pz = dalloc(zeros_t.nbytes); dwrite(pz, zeros_t)
-            w4l[name] = (pw, ps, pz, mode)
-            stats[name] = st
+            w4l[name], invs[name] = self._upload_w4(q)
+            stats[name] = q.get("stats")
         self.w4_stats.append(stats)
+        self.w4_inv_scale.append(invs)
         return w4l
 
     def free_w4(self):
@@ -355,8 +368,13 @@ class NativeModel:
                 assert int(lib.bloodplugs_dev_free(ps)) == 0
                 if pz:
                     assert int(lib.bloodplugs_dev_free(pz)) == 0
+        for layer in self.w4_inv_scale:
+            for pi in layer.values():
+                if pi:
+                    assert int(lib.bloodplugs_dev_free(pi)) == 0
         self.w4 = []
         self.w4_stats = []
+        self.w4_inv_scale = []
 
     def requantize_w4(self, w4_quant):
         """Replace all W4 projection buffers without reloading Q8 reference weights."""
@@ -367,6 +385,20 @@ class NativeModel:
             self.w4.append(self.build_w4_layer(l, mats))
         # build_w4_layer appended one stats dict per layer
         assert len(self.w4_stats) == LAYERS
+
+    def set_w4_precomputed(self, layers_precomputed: list[dict[str, dict]]):
+        """Upload pre-quantised per-layer W4 buffers (used by v2 sweep)."""
+        self.free_w4()
+        self.w4_quant = None
+        for l in range(LAYERS):
+            w4l, stats, invs = {}, {}, {}
+            for name, q in layers_precomputed[l].items():
+                w4l[name], invs[name] = self._upload_w4(q)
+                stats[name] = q.get("stats")
+            self.w4.append(w4l)
+            self.w4_stats.append(stats)
+            self.w4_inv_scale.append(invs)
+        assert len(self.w4) == LAYERS
 
     def upload_f32(self, name: str) -> int:
         t = self.tensors[name]
@@ -382,6 +414,13 @@ class NativeModel:
         if variant == "q8":
             rc = int(lib.bloodplugs_dev_gemm_f16(a_ptr, self.q8[layer][name], c_ptr, T, N, K))
         else:
+            inv_ptr = self.w4_inv_scale[layer][name]
+            if inv_ptr:
+                gx = min((T * K + 255) // 256, 65535)
+                self.klaunch("eval_channel_scale_copy_kernel", gx, 256,
+                             [GP.ptr_arg(a_ptr), GP.ptr_arg(inv_ptr), GP.ptr_arg(self.scale_buf),
+                              ctypes.c_uint64(T), ctypes.c_uint64(K)])
+                a_ptr = self.scale_buf
             wp, sp, pz, mode = self.w4[layer][name]
             zp = pz if mode == 0 else self.zero_dummy
             rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, c_ptr,
@@ -481,6 +520,13 @@ class NativeModel:
 
     def capture_error(self, layer, name, a_ptr, c_q8_ptr, T, N, K):
         # compute W4 projection on the same input and compare outputs on host
+        inv_ptr = self.w4_inv_scale[layer][name]
+        if inv_ptr:
+            gx = min((T * K + 255) // 256, 65535)
+            self.klaunch("eval_channel_scale_copy_kernel", gx, 256,
+                         [GP.ptr_arg(a_ptr), GP.ptr_arg(inv_ptr), GP.ptr_arg(self.scale_buf),
+                          ctypes.c_uint64(T), ctypes.c_uint64(K)])
+            a_ptr = self.scale_buf
         wp, sp, pz, mode = self.w4[layer][name]
         zp = pz if mode == 0 else self.zero_dummy
         rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, self.scratch_proj,
@@ -524,6 +570,22 @@ class NativeModel:
         return {"nll_q": nq, "nll_w": nw, "kl": kl, "top1": top1,
                 "top5_overlap": float(np.mean(sets)), "top5_set_equal": set_eq,
                 "top_q": tq, "top_w": tw}
+
+    def logit_errors(self, q_ptr: int, w_ptr: int, rows: int):
+        """Per-row logit distortion stats vs Q8 reference (uses top_q top-5 ids)."""
+        if rows <= 0:
+            empty = np.zeros((0,), dtype=np.float32)
+            return empty, empty, empty, empty
+        self.klaunch("eval_logit_error_kernel", rows, 256,
+                     [GP.ptr_arg(q_ptr), GP.ptr_arg(w_ptr), GP.ptr_arg(self.top_q),
+                      ctypes.c_uint64(rows), ctypes.c_uint64(VOCAB),
+                      GP.ptr_arg(self.err_mean), GP.ptr_arg(self.err_max),
+                      GP.ptr_arg(self.err_top1), GP.ptr_arg(self.err_top5)])
+        rc = int(lib.bloodplugs_sync()); assert rc == 0
+        return (dread(self.err_mean, (rows,), np.float32).astype(np.float64),
+                dread(self.err_max, (rows,), np.float32).astype(np.float64),
+                dread(self.err_top1, (rows,), np.float32).astype(np.float64),
+                dread(self.err_top5, (rows,), np.float32).astype(np.float64))
 
     def argmax_last(self, T: int, logits_ptr: int) -> int:
         last = logits_ptr + (T - 1) * VOCAB * 4

@@ -797,6 +797,24 @@ Next phase after the failed naive symmetric G=32 quality gate: **quantisation re
 - **Verdict:** **no configuration passed the quality gate; W4A16 remains not approved for production.** Best config meets lenient ΔPPL (+9.95% ≤ 10%) but fails KL 0.08481 vs ≤0.05 and top-1 84.71% vs ≥90% (strict gates further away). Remaining sensitive projections on best: O 8.00% and Down 6.96% output RMS error. Next quantisation-quality v2 (calibration-only, same W4 format first): Hessian/error-feedback weight reconstruction (GPTQ-style), activation-aware per-input-channel rescaling (AWQ-style, evaluator-only first), tail/KL-aware calibration objective, and possibly G16/outlier-channel protection (would need kernel format work); no W4A8/W4A4 started.
 - **Artifacts/tests:** [`docs/W4A16-QUANT-OPT.md`](docs/W4A16-QUANT-OPT.md), [`docs/w4a16-quant-opt-v1-report.json`](docs/w4a16-quant-opt-v1-report.json), [`docs/w4a16-quant-opt-v1-output.txt`](docs/w4a16-quant-opt-v1-output.txt), `tests/test_quant_opt.py` PASS (primitives, baseline bit-exact, storage bpw, split isolation), `tests/test_quant_opt_report.py` PASS (14-config matrix, provenance/disjointness, arithmetic, layer/projection summaries, performance, gates, doc consistency). `blood check` OK, `blood lint` 0 findings, `blood test` 15/15.
 
+### W4A16 Quality Optimisation v2 (GPTQ + AWQ + tail/KL-aware; production unchanged)
+
+Six-config evaluator-only matrix on the same asymmetric mode-0 G=32 runtime format, calibrated only on the WikiText-2 train slice (16,384 tokens) and evaluated on the held-out test split (32,752 predicted tokens). Production kernel engine/selector/blobs unchanged; no bit-width increase (W4A16 only; no W4A8/W4A4); AWQ activation scaling uses an isolated evaluator helper kernel; runtime weights remain packed 4-bit + fp16 scales/zeros (AWQ adds only 0.52 MB fp16 per-input-channel activation scales = +0.0043 bpw; no full-precision weight copies).
+
+| Config | GPTQ | AWQ | KL/tail | bpw | PPL | dPPL % | KL | Top-1 % | Hidden L15 % | Gate |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `v1-asym-g32-actgmse` (control) | no | no | no | 5.000 | 14.0305 | +9.95 | 0.08482 | 84.71 | 24.84 | FAIL |
+| `gptq-g32` | yes | no | no | 5.000 | 14.1634 | +11.00 | 0.09467 | 84.01 | 22.87 | FAIL |
+| `awq-g32` | no | yes | no | 5.004 | 13.4515 | +5.42 | 0.04636 | 88.67 | 16.52 | FAIL |
+| `gptq-awq-g32` | yes | yes | no | 5.004 | 13.1839 | +3.32 | 0.03712 | 89.84 | 14.91 | FAIL |
+| `gptq-kl-g32` | yes | no | yes | 5.000 | 14.2374 | +11.58 | 0.08524 | 85.08 | 22.10 | FAIL |
+| `combined-kl-g32` | yes | yes | yes | 5.004 | **13.1270** | **+2.87** | **0.03420** | **90.34** | **13.89** | **PASS lenient; FAIL strict** |
+
+- **Verdict:** `combined-kl-g32` is the first configuration to pass the **lenient** quality gate (ΔPPL +2.87% ≤10%, KL 0.03420 ≤0.05, top-1 90.34% ≥90%; Q8_ref PPL 12.7604 → 13.1270). It does **not** pass the **strict** gate: top-1 90.34% vs ≥95% (ΔPPL and KL satisfy strict thresholds). Lenient pass is not automatic production approval; production remains unchanged and promotion is blocked pending strict gate and separate review.
+- **Findings:** AWQ per-input-channel rescaling is the largest v2 driver (PPL +5.42%, KL 0.04636, top-1 88.67%, hidden L15 16.52%); GPTQ alone with absmax groups does not help PPL vs v1 control (weight RMS rises due to error compensation; output errors improved on most projections), but GPTQ on AWQ-scaled weights/Hessian adds substantially (+3.32% PPL, KL 0.03712, top-1 89.84%). Tail/KL-aware token-weighted Hessian + group MSE adds consistent distribution/tail gains; `combined-kl-g32` has tail KL 0.04593, tail top-1 86.05%, hidden L15 13.89% (cosine 0.99030), output errors QKV 2.00%, O 5.87%, Gate 4.19%, Up 6.03%, Down 6.01%. AWQ calibration grid (11 alpha strengths) selected alpha 0.3/0.4 for all 80 layer/projection matrices; all calibration used train split only, test evaluated once.
+- **Performance/storage:** mode-0 G=32 storage unchanged (5.000 bpw; GPTQ adds none). AWQ adds 524,288 B fp16 activation scales (+0.0043 bpw → 5.0043 bpw). W4 gate 8192×2048: decode M=1 0.0902–0.0945 ms, M=8 0.1786–0.1834 ms; prefill M=128 0.3341–0.3393 ms, M=512 1.2506–1.3010 ms. Evaluator-only AWQ scale kernel M=1 0.0080–0.0111 ms, M=8 0.0092–0.0106 ms; must be fused into adjacent production path before any promotion.
+- **Artifacts/tests:** [`docs/W4A16-QUANT-OPT-V2.md`](docs/W4A16-QUANT-OPT-V2.md), [`docs/w4a16-quant-opt-v2-report.json`](docs/w4a16-quant-opt-v2-report.json), [`docs/w4a16-quant-opt-v2-output.txt`](docs/w4a16-quant-opt-v2-output.txt), `tests/test_quant_v2.py` PASS, `tests/test_quant_v2_report.py` PASS. No W4A8/W4A4 started.
+
 ### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
 
 The W4A16 execution family is now callable through the plugin C ABI while the production INT4 c8 kernel and its embedded blob (`src/kernel_blob.blood`) remain unchanged:
@@ -865,6 +883,8 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `tests/test_quality_report.py` | Pure-Python validation of the W4A16 model-quality report, corpus/model hashes, arithmetic, external llama.cpp cross-check thresholds, no-bloat rule and production isolation |
 | `tests/w4a16_quant.py`, `tests/w4a16_quant_opt.py` | W4A16 Quality Optimisation v1 quantisation/calibration library (modes 0/1, logical G 32/64/128, absmax/row-alpha/group-MSE/activation-weighted rules) and 14-config held-out experiment runner |
 | `tests/test_quant_opt.py`, `tests/test_quant_opt_report.py` | Pure-Python tests for quantisation primitives, baseline bit-equivalence, storage bpw/metadata math, calibration/test split isolation, and the 14-config optimisation report/doc |
+| `tests/w4a16_quant_v2.py`, `tests/w4a16_quant_opt_v2.py` | W4A16 Quality Optimisation v2 algorithms (GPTQ blocked asymmetric G32, AWQ scale search, tail/KL token-weighted Hessian/group MSE) and 6-config held-out evaluator-only sweep |
+| `tests/test_quant_v2.py`, `tests/test_quant_v2_report.py` | Pure-CPU tests for GPTQ/AWQ/tail-aware primitives and v2 report/provenance/tail-metric/gate/doc validation |
 | `data/wikitext-2-train/` | WikiText-2 train split calibration slice (first 16,384 tokens, `calibration.llama32.tokens.json`) + provenance README; disjoint from held-out test split |
 | `tests/test_registry_profile.py` | Registry C ABI/resources/occupancy/predicate tests + profile schema, registry cross-check, negative validator cases, embedded 489-profile store vs JSON, raw-sample copy and generator freshness |
 | `tests/test_planner_dll.py` | Planner C ABI tests: embedded-only policy, experimental ranking, layout/mode/shape decisions, fallback, invalid args, all 489 profiles / 102 groups fast check, production selector unchanged |
@@ -880,6 +900,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `docs/LLAMA-CPP-VRAM-BENCH.md` | Full-model llama.cpp ROCm VRAM-resident reference baseline (4K/8K prefill+decode, VRAM) — separate from Blood projection results |
 | `docs/W4A16-MODEL-QUALITY.md`, `docs/w4a16-quality-native-report.json`, `docs/w4a16-quality-native-output.txt` | W4A16 model-quality evaluation: methodology, held-out PPL/KL/top-k/layer-wise/sequence results, llama.cpp Q8_0 cross-check, verdict and no-bloat production rule |
 | `docs/W4A16-QUANT-OPT.md`, `docs/w4a16-quant-opt-v1-report.json`, `docs/w4a16-quant-opt-v1-output.txt` | W4A16 Quality Optimisation v1: calibration/eval split, format/storage definitions, 14-config held-out results, per-projection/layer analysis, gate verdict and v2 directions |
+| `docs/W4A16-QUANT-OPT-V2.md`, `docs/w4a16-quant-opt-v2-report.json`, `docs/w4a16-quant-opt-v2-output.txt` | W4A16 Quality Optimisation v2: GPTQ/AWQ/tail-KL methods, 6-config control matrix, held-out and calibration-split quality, tail/logit metrics, performance/storage, lenient-pass/strict-fail verdict and v3 directions |
 | `data/wikitext-2/` | Held-out WikiText-2 test split (`test.txt`, SHA-256 `d790b833…`) + provenance/README; tokenized cache is git-ignored and reproducible |
 | `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
 | `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |

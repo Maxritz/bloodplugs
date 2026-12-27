@@ -1,0 +1,63 @@
+W4A16 Quality Optimisation v2 (native HIP/Blood, no torch)
+started 2026-12-27T20:21:12Z
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+calibration=WikiText-2 train split (raw text) text_sha256=9e9fa1ad55b1c2c95b08e37dd8e653f638fac2c6de904b79e813611eefbc985f tokens=16384 (8 x 2048)
+wikitext tokens: cached 299668 tokens, text sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0
+held-out eval: 16 windows x 2048 = 32752 predicted tokens
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 19.3s (logits buffers 2 x 1.05 GB)
+calibration token weights: 1638/16376 tail tokens (10.00%, NLL >= 6.8861) weight 3.0; computed in 4.9s
+collected calibration activation tensors for 80 layer/projection inputs in 6.1s
+prebuilt quantised weights layer 1/16 in 93.8s (elapsed 93.8s)
+prebuilt quantised weights layer 2/16 in 94.6s (elapsed 188.6s)
+prebuilt quantised weights layer 3/16 in 101.8s (elapsed 290.6s)
+prebuilt quantised weights layer 4/16 in 91.9s (elapsed 382.7s)
+prebuilt quantised weights layer 5/16 in 98.6s (elapsed 481.5s)
+prebuilt quantised weights layer 6/16 in 99.2s (elapsed 580.9s)
+prebuilt quantised weights layer 7/16 in 99.3s (elapsed 680.5s)
+prebuilt quantised weights layer 8/16 in 102.6s (elapsed 783.3s)
+prebuilt quantised weights layer 9/16 in 98.9s (elapsed 882.4s)
+prebuilt quantised weights layer 10/16 in 95.4s (elapsed 978.0s)
+prebuilt quantised weights layer 11/16 in 99.3s (elapsed 1077.5s)
+prebuilt quantised weights layer 12/16 in 101.2s (elapsed 1179.0s)
+prebuilt quantised weights layer 13/16 in 98.6s (elapsed 1277.8s)
+prebuilt quantised weights layer 14/16 in 95.7s (elapsed 1373.8s)
+prebuilt quantised weights layer 15/16 in 95.6s (elapsed 1469.6s)
+prebuilt quantised weights layer 16/16 in 99.0s (elapsed 1568.9s)
+AWQ calibration: selected alpha mean=0.34 range=[0.30,0.40], scale range=[0.100,10.000] (grid [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+[v1-asym-g32-actgmse] v1 control: asymmetric G32 activation-weighted per-group MSE
+[v1-asym-g32-actgmse] HELD-OUT PPL=14.0305 (Q8 12.7604, delta +9.95%) KL=0.08482 top1=84.71% top5set=33.99% tailKL=0.11181 tailTop1=78.85% logitErrTop5=0.5366 tailLogitErrTop5=0.4962 hiddenL15=24.84% wRMS=8.12% bpw=5.000 gate strict=False lenient=False calKL=0.08552 calNLLw4=2.7775 (49.1s)
+[v1-asym-g32-actgmse] perf gate 8192x2048: decode M1=0.0902 ms M8=0.1786 ms; prefill M128=0.3367 ms M512=1.2506 ms
+[gptq-g32] GPTQ-style error-compensated asymmetric G32 (unweighted Hessian, absmax group fit)
+[gptq-g32] HELD-OUT PPL=14.1634 (Q8 12.7604, delta +11.00%) KL=0.09467 top1=84.01% top5set=31.71% tailKL=0.12656 tailTop1=77.17% logitErrTop5=0.5727 tailLogitErrTop5=0.5394 hiddenL15=22.87% wRMS=10.17% bpw=5.000 gate strict=False lenient=False calKL=0.08680 calNLLw4=2.7903 (48.0s)
+[gptq-g32] perf gate 8192x2048: decode M1=0.0922 ms M8=0.1809 ms; prefill M128=0.3355 ms M512=1.2968 ms
+[awq-g32] AWQ-style per-input-channel rescaling + v1 asym-g32-actgmse on scaled weights
+[awq-g32] HELD-OUT PPL=13.4515 (Q8 12.7604, delta +5.42%) KL=0.04636 top1=88.67% top5set=44.63% tailKL=0.06031 tailTop1=83.79% logitErrTop5=0.4455 tailLogitErrTop5=0.3899 hiddenL15=16.52% wRMS=8.36% bpw=5.004 gate strict=False lenient=False calKL=0.04785 calNLLw4=2.7436 (48.1s)
+[awq-g32] perf gate 8192x2048: decode M1=0.0911 ms M8=0.1795 ms; prefill M128=0.3341 ms M512=1.2940 ms AWQscale M1=0.00799 M8=0.00920 M128=0.01178 M512=0.02200 ms
+[gptq-awq-g32] AWQ rescaling + GPTQ on scaled weights/scaled Hessian (absmax group fit)
+[gptq-awq-g32] HELD-OUT PPL=13.1839 (Q8 12.7604, delta +3.32%) KL=0.03712 top1=89.84% top5set=48.84% tailKL=0.05115 tailTop1=85.32% logitErrTop5=0.3723 tailLogitErrTop5=0.3468 hiddenL15=14.91% wRMS=10.31% bpw=5.004 gate strict=False lenient=False calKL=0.03057 calNLLw4=2.7116 (48.1s)
+[gptq-awq-g32] perf gate 8192x2048: decode M1=0.0941 ms M8=0.1834 ms; prefill M128=0.3393 ms M512=1.3010 ms AWQscale M1=0.00992 M8=0.01058 M128=0.01328 M512=0.02338 ms
+[gptq-kl-g32] GPTQ with tail/KL-aware token-weighted Hessian and tail-weighted group MSE
+[gptq-kl-g32] HELD-OUT PPL=14.2374 (Q8 12.7604, delta +11.58%) KL=0.08524 top1=85.08% top5set=35.45% tailKL=0.10934 tailTop1=79.21% logitErrTop5=0.5250 tailLogitErrTop5=0.4860 hiddenL15=22.10% wRMS=9.97% bpw=5.000 gate strict=False lenient=False calKL=0.07622 calNLLw4=2.7877 (50.1s)
+[gptq-kl-g32] perf gate 8192x2048: decode M1=0.0917 ms M8=0.1800 ms; prefill M128=0.3368 ms M512=1.2985 ms
+[combined-kl-g32] AWQ + GPTQ with tail/KL-aware token-weighted scaled Hessian and tail-weighted group MSE
+[combined-kl-g32] HELD-OUT PPL=13.1270 (Q8 12.7604, delta +2.87%) KL=0.03420 top1=90.34% top5set=50.98% tailKL=0.04593 tailTop1=86.05% logitErrTop5=0.3741 tailLogitErrTop5=0.3481 hiddenL15=13.89% wRMS=10.11% bpw=5.004 gate strict=False lenient=True calKL=0.02716 calNLLw4=2.7122 (51.7s)
+[combined-kl-g32] perf gate 8192x2048: decode M1=0.0945 ms M8=0.1824 ms; prefill M128=0.3384 ms M512=1.2933 ms AWQscale M1=0.01107 M8=0.01042 M128=0.01332 M512=0.02333 ms
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-quant-opt-v2-report.json
+done in 1926.4s

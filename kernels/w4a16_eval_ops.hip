@@ -265,3 +265,61 @@ extern "C" __global__ void eval_top5_kernel(const float* logits, uint64_t rows, 
         __syncthreads();
     }
 }
+
+// AWQ-style evaluator helper: dst[t,k] = rn_f16(src[t,k] * inv_scale[k]).
+extern "C" __global__ void eval_channel_scale_copy_kernel(const __half* src,
+                                                           const __half* inv_scale,
+                                                           __half* dst,
+                                                           uint64_t T, uint64_t K) {
+    const uint64_t n = T * K;
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; idx < n;
+         idx += (uint64_t)gridDim.x * blockDim.x) {
+        const uint64_t k = idx % K;
+        dst[idx] = __float2half(__half2float(src[idx]) * __half2float(inv_scale[k]));
+    }
+}
+
+// Per-row logit-distribution distortion statistics for W4A16 Quality v2.
+// mean_abs/max_abs over all vocab; top1_abs/top5_abs over Q8 top-1/top-5 ids.
+extern "C" __global__ void eval_logit_error_kernel(const float* q, const float* w,
+                                                    const int32_t* top_q, uint64_t rows,
+                                                    uint64_t V, float* mean_abs, float* max_abs,
+                                                    float* top1_abs, float* top5_abs) {
+    const uint64_t row = blockIdx.x;
+    if (row >= rows) return;
+    const float* qr = q + row * V;
+    const float* wr = w + row * V;
+    __shared__ float ssum[256];
+    __shared__ float smax[256];
+    float lsum = 0.0f, lmax = 0.0f;
+    for (uint64_t v = threadIdx.x; v < V; v += blockDim.x) {
+        const float d = fabsf(qr[v] - wr[v]);
+        lsum += d;
+        if (d > lmax) lmax = d;
+    }
+    ssum[threadIdx.x] = lsum;
+    smax[threadIdx.x] = lmax;
+    __syncthreads();
+    for (int off = blockDim.x / 2; off > 0; off >>= 1) {
+        if (threadIdx.x < off) {
+            ssum[threadIdx.x] += ssum[threadIdx.x + off];
+            if (smax[threadIdx.x + off] > smax[threadIdx.x])
+                smax[threadIdx.x] = smax[threadIdx.x + off];
+        }
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) {
+        const int32_t* tq = top_q + row * 5;
+        mean_abs[row] = ssum[0] / (float)V;
+        max_abs[row] = smax[0];
+        float top1 = 0.0f, top5 = 0.0f;
+        for (int j = 0; j < 5; ++j) {
+            const int32_t id = tq[j];
+            const float d = fabsf(qr[id] - wr[id]);
+            if (j == 0) top1 = d;
+            top5 += d;
+        }
+        top1_abs[row] = top1;
+        top5_abs[row] = top5 / 5.0f;
+    }
+}
