@@ -1,6 +1,6 @@
 # W4A16 Engineering Specification — Weight-only INT4 × FP16 Cooperative Matrix Path
 
-**Status:** Phase 0 reference packer and Phase 1 baseline GEMM implemented and measured (see §13); decode GEMV and later phases pending
+**Status:** Phase 0 packer, Phase 1 baseline GEMM and Phase 3 decode/batched GEMV implemented and measured (see §13–§14); small-M tile, integration and transformer benchmarks pending
 **Target:** AMD RX 6700 XT / Navi 22 (`gfx1031`), 80 SIMD32 @ 2424 MHz, 96 MiB Infinity Cache, 384 GB/s theoretical DRAM
 **Host stack:** Blood 0.0.25 cdylib, ROCm 10 `amdhip64_7.dll`, Windows
 **Related:** [`README.md`](../README.md), [`SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md), `kernels/gemm.hip`
@@ -100,8 +100,8 @@ A natural-order row-major packer (low nibble = even k) is **not** directly kerne
 |---|---|---|---|
 | `A` (activations) | row-major `[M, K]`, FP16 | 16-byte aligned rows, `K % 32 == 0` | Same as existing f16 GEMM A |
 | `W` packed | row-major `[N, K/2]` bytes, pair-interleaved | 16-byte aligned rows | 0.5 B/weight |
-| `scales` | **transposed `[K/G, N]`** FP16 (`scales[g * N + n]`) | 2-byte aligned | one scale per group; coalesced 64-row tile loads in the GEMM staging path (host packer transposes from logical `[N, K/G]`; same byte length) |
-| `zeros` | **transposed `[K/G, N]`** FP16 (int-valued) | 2-byte aligned | omitted/ignored for `BP_W4_SYMMETRIC` (z fixed 8); for `BP_W4_SIGNED_TC` holds offset-binary `z_ob` |
+| `scales` | **two supported layouts** (same byte length `N*K/G*2`): transposed `[K/G, N]` (`scales[g*N+n]`, default; coalesced 64-row tile loads for GEMM); row-major `[N, K/G]` with flags bit 2 `BP_W4_META_ROW=4` (`scales[n*G+g]`, coalesced 32-group loads for GEMV) | 2-byte aligned | GEMM uses transposed; GEMV measured 1.5–1.8× faster with row-major metadata (transposed gathers 32 cache lines per warp load). Host packer can emit either/both; both layouts are validated by exactness tests. |
+| `zeros` | same layout as `scales` | 2-byte aligned | omitted/ignored for `BP_W4_SYMMETRIC` (z fixed 8); for `BP_W4_SIGNED_TC` holds offset-binary `z_ob` |
 | `C` | row-major `[M, N]` FP32 (v1) | 4-byte aligned | FP16 output via a later flag; not v1 |
 
 ### 2.5 Weight storage overhead
@@ -334,10 +334,11 @@ flowchart LR
 Names follow existing `bloodplugs_*` conventions. Exact signatures to be finalised in integration; semantic contract is fixed here.
 
 ```c
-/* Flags */
+/* Flags (bits 0-1 = mode, bit 2 = metadata layout) */
 #define BP_W4_UNSIGNED   0u   /* u in [0,15], w = s*(u - z) */
 #define BP_W4_SYMMETRIC  1u   /* fixed z = 8 (zero pointer optional) */
 #define BP_W4_SIGNED_TC  2u   /* signed two's-complement nibbles q in [-8,7] */
+#define BP_W4_META_ROW   4u   /* scales/zeros are row-major [N,K/G]; default is transposed [K/G,N] */
 
 /* Host-buffer API: copies in -> launch -> sync -> copy out */
 int32_t bloodplugs_gemm_w4a16(
@@ -555,4 +556,51 @@ Implemented in this repository:
 | 128×4096×11008 | 0.9293 | 12.42 (50.0%) | 3.7 | 0.8972 | 12.87 | 0.97× |
 | 512×4096×11008 | 3.4409 | 13.42 (54.1%) | 5.4 | 3.3771 | 13.67 | 0.98× |
 
-**Conclusion vs gates:** Phase 1 correctness gates PASS; resource gates PASS (≤128 VGPR target, 7 waves/SIMD, 0 spills); initial performance target ≥12.0 TFLOPS on 4096³ PASS (13.76 TFLOPS, 55.5% of dot2 peak); same-run ≥0.85× f16 gate PASS (0.97–1.21×). W4A16 matches the frozen f16 GEMM while cutting weight bytes from 16 bpw to 4.5 bpw symmetric (G=32), and is faster on small-M shapes where weight traffic matters (1.13–1.21×). The 15–16 TFLOPS stretch target was not reached by the baseline and needs Phase 2 schedule work (it is currently bounded by the same f16 issue-mix ceiling; dequant did not measurably erode throughput — 115 VGPR vs 117 and smaller B staged loads offset the dequant instructions). Remaining: Phase 2 schedule/tile tuning, Phase 3 GEMV/multi-token, Phase 4 integration, Phase 5 transformer benchmarks.
+**Conclusion vs gates:** Phase 1 correctness gates PASS; resource gates PASS (≤128 VGPR target, 7 waves/SIMD, 0 spills); initial performance target ≥12.0 TFLOPS on 4096³ PASS (13.76 TFLOPS, 55.5% of dot2 peak); same-run ≥0.85× f16 gate PASS (0.97–1.21×). W4A16 matches the frozen f16 GEMM while cutting weight bytes from 16 bpw to 4.5 bpw symmetric (G=32), and is faster on small-M shapes where weight traffic matters (1.13–1.21×). The 15–16 TFLOPS stretch target was not reached by the baseline and needs Phase 2 schedule work (it is currently bounded by the same f16 issue-mix ceiling; dequant did not measurably erode throughput — 115 VGPR vs 117 and smaller B staged loads offset the dequant instructions). Remaining: Phase 2 schedule/tile tuning, Phase 4 integration, Phase 5 transformer benchmarks. Phase 3 GEMV is recorded in §14.
+
+---
+
+## 14. Phase 3 implementation record: W4A16-GEMV and batched decode
+
+Implemented in `kernels/w4a16.hip` (`gemv_nt_w4a16_kernel`), tested by `tests/w4a16_gemv_probe.py` ([`docs/w4a16-gemv-probe-output.txt`](w4a16-gemv-probe-output.txt)). Isolated from the production blob; the INT4 c8 engine is untouched.
+
+### 14.1 Kernel architecture
+
+- **Geometry:** 128 threads = 4 waves; one wave (32 lanes) owns one output N row and grid-strides over rows (`grid.x = min(ceil(N/4), 256)`, matching production f16 GEMV). MT template = padded M in {1,2,4,8} selected by M at entry; one weight fetch and one dequantisation is reused across all MT activation rows.
+- **Weight loading:** each lane loads `uint4` = 16 packed bytes = 32 INT4 weights = exactly one G=32 group (`c = 32t + lane`, K elements `32c..32c+31`), coalesced 512 B per wave. The canonical pair-interleaved dword layout is unchanged.
+- **Dequant:** same exact sequence as GEMM - 15 instructions per dword (3 `v_lshrrev_b32`, 4 fused LOP3 `v_and_or_b32`, 4 `v_pk_add_f16` with off = -(1024+z), 4 `v_pk_mul_f16` with scale; 16 with signed-TC XOR) = 60 instructions per 32-weight group/lane. Scale is loaded once per group; no intermediate FP16 weight matrix.
+- **Activation staging:** X (FP16) is staged in dynamic LDS as half2 dwords in a **swizzled 1024-K-element block layout** (512 dwords/block): original dword `j` -> block `j>>9`, lane `(j&511)>>4`, quad `(j&15)>>2`, sub `j&3` -> offset `blk*512 + q*128 + lane*4 + sub`. Each lane's four `ds_read_b128` reads at `blk*512 + q*128 + lane*4` are contiguous across lanes (same 512 B/instruction pattern as production GEMV, no padding). Tail K blocks (e.g. K=11008: 344 groups = 10 full 32-lane blocks + 24 lanes) keep the padded block layout; lanes with `c >= K/32` skip loads and contribute 0 to the shuffle reduction.
+- **Metadata:** both layouts supported. Default transposed `[K/32, N]`; flags bit 2 (`4`) selects row-major `[N, K/32]`. GEMV uses row-major: a warp's 32 lane chunks are consecutive groups of the same row, so `scales[row*nchunks + c]` is one coalesced 64 B load, whereas transposed metadata issues 32 cache-line gathers per warp load. GEMM keeps transposed metadata for coalesced 64-row tile loads.
+- **Resources:** 62 VGPR (alloc 64), 0 spills, static LDS 0 (dynamic LDS = `MT * ceil((K/2)/512) * 512 * 4` bytes: K=4096 -> 8/16/32/64 KiB for MT=1/2/4/8; K=11008 MT=1 -> 22.0 KiB). M=8 at 64 KiB hits the LDS occupancy cliff (same as f16 GEMV at M=8).
+- **Exactness:** 42/42 checks PASS (3 modes x 7 shapes x both metadata layouts; shapes include 1x64x32, 1x130x96, 2x65x64, 4x33x128, 8x128x256, 5x65x96 (MT=8 row padding), 1x8x11008 (tail swizzle)); max error <= 1.1e-5, RMS relative <= 5e-7, bit-identical determinism on repeat.
+
+### 14.2 Measured results
+
+`tests/w4a16_gemv_probe.py`: GPU clock warm-up (500 x 1024^3 GEMM), exactness gate, 9 bursts x 20 launches HIP events, kernel-only, mode 1 symmetric. All rows same run; f16 baselines are production `gemv_nt_f16_kernel` / `gemm_nt_f16_kernel` with pre-dequantised FP16 weights. Raw log: `docs/w4a16-gemv-probe-output.txt`.
+
+**Decode / small M (ms, median; var% = (max-min)/median):**
+
+| Shape | W4 GEMV trans ms | W4 GEMV row ms (var%) | us/token | packed GB/s | tok/s | W4 GEMM ms | f16 GEMV ms (var%) | f16 GB/s | W4R / f16GEMV | best / f16GEMV |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1x4096x4096 | 0.0652 | **0.0358** (18.1) | 35.8 | 263.5 | 27,918 | 0.2199 | 0.0560 (30.3) | 599.6 | **1.56x** | 1.56x (gemv) |
+| 1x11008x4096 | 0.1552 | **0.0570** (25.7) | 57.0 | 445.3 | 17,558 | 0.7148 | 0.1023 (19.9) | 881.4 | **1.80x** | 1.80x (gemv) |
+| 1x4096x11008 | 0.1627 | **0.0948** (5.9) | 94.8 | 267.4 | 10,543 | 0.5410 | 0.1724 (4.7) | 523.1 | **1.82x** | 1.82x (gemv) |
+| 2x4096x4096 | 0.0698 | **0.0478** (18.6) | 23.9 | 197.6 | 41,869 | 0.2210 | 0.0675 (19.1) | 497.0 | **1.41x** | 1.41x (gemv) |
+| 4x4096x4096 | 0.1194 | **0.1126** (4.3) | 28.2 | 83.8 | 35,522 | 0.2205 | 0.1149 (10.1) | 291.9 | **1.02x** | 1.02x (gemv) |
+| 8x4096x4096 | 0.4568 | 0.4488 (31.3) | 56.1 | 21.0 | 17,823 | **0.2283** | 0.3244 (12.1) | 103.4 | 0.72x | **1.42x (gemm)** |
+
+**Prefill / large M (W4A16 GEMM vs f16 GEMM):**
+
+| Shape | W4 GEMM ms | TFLOPS | var% | f16 GEMM ms | TFLOPS | var% | W4/f16 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 16x4096x4096 | 0.2213 | 2.43 | 2.8 | 0.2445 | 2.20 | 3.7 | 1.11x |
+| 32x4096x4096 | 0.2226 | 4.82 | 6.1 | 0.2454 | 4.38 | 16.2 | 1.10x |
+| 64x4096x4096 | 0.2281 | 9.41 | 2.0 | 0.2527 | 8.50 | 3.6 | 1.11x |
+
+### 14.3 Findings and decisions
+
+- **GEMV row-major metadata is required for decode:** transposed metadata is 1.5-1.8x slower on M=1 shapes (e.g. 1x4096x4096 65.2 -> 35.8 us, 1x11008x4096 155.2 -> 57.0 us) because each warp scale load gathers 32 cache lines instead of one coalesced 64 B region. Both layouts remain supported; GEMM keeps transposed `[K/G,N]`, GEMV uses row-major `[N,K/G]` via flags bit 2.
+- **Single-token decode beats f16 GEMV by 1.4-1.8x across M=1/2** at 3.5x fewer weight bytes: 1x4096x4096 35.8 vs 56.0 us (263.5 GB/s packed), 1x11008x4096 57.0 vs 102.3 us (445.3 GB/s packed, above the 384 GB/s DRAM ceiling because weights fit Infinity Cache), 1x4096x11008 94.8 vs 172.4 us (267.4 GB/s).
+- **Batched GEMV M=4 ties f16 GEMV (1.02x); M=8 loses to GEMM:** at 64 KiB dynamic LDS the MT=8 GEMV drops occupancy and runs at 0.4488 ms, while the existing 64x64 W4A16 GEMM runs at 0.2283 ms (1.42x faster than f16 GEMV, 2.0x faster than W4 GEMV). The decode crossover is therefore M<=4 GEMV, M>=8 GEMM in the current implementation; a smaller-LDS/chunked-K GEMV or dedicated small-M tile (Mode C) is the next optimization if M=8 decode needs to improve further.
+- **M=16/32/64 are padded by the 64x64 GEMM** (only 1.11x over f16 GEMM; 2.43-9.41 TFLOPS); a dedicated small-M tile (e.g. 16x64/32x64) is still needed for Mode C.
+- **No production changes:** c8 INT4 and all existing production dispatch are unchanged; W4A16 remains isolated behind `tools/build_w4a16.ps1` until integration Phase 4.

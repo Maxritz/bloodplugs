@@ -575,7 +575,27 @@ Previous candidates for future work: W4A16 fused dequant (dot2 FP16 peak 24.8 TF
 | 128×4096×11008 | 12.42 (50.0%) | 12.87 | 0.97× | 4.5 vs 16 |
 | 512×4096×11008 | 13.42 (54.1%) | 13.67 | 0.98× | 4.5 vs 16 |
 
-Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 15–16 TFLOPS stretch target needs Phase 2 schedule/tile work; decode/multi-token GEMV (Phase 3) and integration (Phase 4) remain pending.
+Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 15–16 TFLOPS stretch target needs Phase 2 schedule/tile work; integration (Phase 4) remains pending.
+
+### W4A16 decode GEMV and batched GEMV (Phase 3, isolated — measured)
+
+`gemv_nt_w4a16_kernel` in `kernels/w4a16.hip`: 128 threads (4 waves), one wave per output N row, MT = padded M ∈ {1,2,4,8}; each lane loads one `uint4` = 32 INT4 weights = one G=32 group, dequantises 60 instructions/group, and reuses the weight K-pairs across all MT tokens via `v_dot2_f32_f16`; activations are staged in a swizzled 1024-K block dynamic-LDS layout (no padding, MT=8/K=4096 = 64 KiB exactly). Resources: **62 VGPR, 0 spills**; dynamic LDS 8/16/32/64 KiB (K=4096, MT=1/2/4/8). Both metadata layouts are supported (flags bit 2 selects row-major `[N,K/G]`; transposed `[K/G,N]` remains GEMM's layout); GEMV uses row-major because transposed metadata gathers 32 cache lines per warp load and was 1.5–1.8× slower. Exactness: **42/42 checks PASS** (3 modes × 7 shapes × both metadata layouts, incl. ragged, MT padding and K=11008 tail swizzle, determinism). Log: [`docs/w4a16-gemv-probe-output.txt`](docs/w4a16-gemv-probe-output.txt).
+
+Measured (9 bursts × 20 launches, HIP events, same-run production f16 baselines with pre-dequantised FP16 weights):
+
+| Shape | W4 GEMV ms | µs/token | packed GB/s | tokens/s | f16 GEMV ms | W4/f16 | Best path |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 1×4096×4096 | **0.0358** | 35.8 | 263.5 | 27,918 | 0.0560 | **1.56×** | GEMV |
+| 1×11008×4096 | **0.0570** | 57.0 | **445.3** | 17,558 | 0.1023 | **1.80×** | GEMV |
+| 1×4096×11008 | **0.0948** | 94.8 | 267.4 | 10,543 | 0.1724 | **1.82×** | GEMV |
+| 2×4096×4096 | **0.0478** | 23.9 | 197.6 | 41,869 | 0.0675 | **1.41×** | GEMV |
+| 4×4096×4096 | **0.1126** | 28.2 | 83.8 | 35,522 | 0.1149 | 1.02× | GEMV |
+| 8×4096×4096 | 0.4488 | 56.1 | 21.0 | 17,823 | 0.3244 | 0.72× | **W4 GEMM 0.2283 ms (1.42× f16 GEMV)** |
+| 16×4096×4096 | 0.2213 (GEMM) | — | — | — | 0.2445 (f16 GEMM) | 1.11× | W4 GEMM |
+| 32×4096×4096 | 0.2226 (GEMM) | — | — | — | 0.2454 (f16 GEMM) | 1.10× | W4 GEMM |
+| 64×4096×4096 | 0.2281 (GEMM) | — | — | — | 0.2527 (f16 GEMM) | 1.11× | W4 GEMM |
+
+Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer weight bytes (445 GB/s packed on 1×11008×4096 exceeds the 384 GB/s DRAM ceiling because weights fit Infinity Cache); M=4 is a tie; M=8 GEMV hits the 64 KiB LDS occupancy cliff and loses to the existing 64×64 W4A16 GEMM (which is 1.42× faster than f16 GEMV). Current decode crossover: **M≤4 GEMV, M≥8 GEMM**. M=16/32/64 currently use the padded 64×64 GEMM (1.10–1.11× f16); a dedicated small-M tile is the next Mode C optimization.
 
 ---
 
@@ -598,7 +618,7 @@ Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 1
 | `kernels/i4_v5.hip` | Isolated split-K prototype: K-slice c8 + int4 combine kernel |
 | `kernels/i4_v6.hip` | Isolated supercluster tile-order experiment |
 | `kernels/i4_v7.hip` | Isolated persistent Stream-K prototype (mixed result, not integrated) |
-| `kernels/w4a16.hip` | Isolated W4A16 Phase 1 baseline GEMM (`gemm_nt_w4a16_kernel`, 64×64, G=32, fused dequant; not embedded) |
+| `kernels/w4a16.hip` | Isolated W4A16 Phase 1 GEMM (`gemm_nt_w4a16_kernel`) + Phase 3 decode/batched GEMV (`gemv_nt_w4a16_kernel`); not embedded |
 | `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (**DO NOT RUN** on gfx1031: faults/hangs) |
 | `tools/build_kernels.ps1` | Production kernel compile + assembly report + blob generation (no experiments) |
 | `tools/build_i4_experiments.ps1` | Isolated INT4 experiment builds (not embedded) |
@@ -608,6 +628,7 @@ Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 1
 | `tests/scmu_experiment.py` | SCMU API validation + one-vs-multi accumulator group experiment |
 | `tests/i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate) |
 | `tests/w4a16_ref.py`, `tests/w4a16_probe.py` | W4A16 reference packer/dequant + Phase 1 exactness/round-robin probe vs f16 |
+| `tests/w4a16_gemv_probe.py` | W4A16 decode/batched GEMV exactness + experiment matrix vs f16 GEMV/GEMM |
 | `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
 | `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
@@ -627,3 +648,4 @@ Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 1
 - [`docs/i4-v3-probe-output.txt`](docs/i4-v3-probe-output.txt), [`docs/i4-v3-probe2-output.txt`](docs/i4-v3-probe2-output.txt), [`docs/i4-dispatch-probe-output.txt`](docs/i4-dispatch-probe-output.txt), [`docs/i4-small-dispatch-probe-output.txt`](docs/i4-small-dispatch-probe-output.txt) — SCMU v3, cache hints, swizzle and dispatch threshold.
 - [`docs/i4-v4-probe-output.txt`](docs/i4-v4-probe-output.txt), [`docs/i4-v5-splitk-probe-output.txt`](docs/i4-v5-splitk-probe-output.txt), [`docs/i4-v5-splitk-sweep-output.txt`](docs/i4-v5-splitk-sweep-output.txt), [`docs/i4-v6-supercluster-probe-output.txt`](docs/i4-v6-supercluster-probe-output.txt), [`docs/i4-v7-streamk-probe-output.txt`](docs/i4-v7-streamk-probe-output.txt) — v4–v7 experiment logs.
 - [`docs/w4a16-probe-output.txt`](docs/w4a16-probe-output.txt) — W4A16 Phase 1 exactness and benchmark log.
+- [`docs/w4a16-gemv-probe-output.txt`](docs/w4a16-gemv-probe-output.txt) — W4A16 Phase 3 decode/batched GEMV exactness and benchmark log.

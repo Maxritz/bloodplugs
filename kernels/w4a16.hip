@@ -303,3 +303,160 @@ void gemm_nt_w4a16_kernel(const __half* __restrict__ A,
             break;
     }
 }
+
+// ===========================================================================
+// W4A16 decode GEMV / batched GEMV (MT = padded M in {1,2,4,8})
+// ===========================================================================
+// One wave (32 lanes) per output N row, 128 threads (4 waves) per block,
+// grid-stride over rows (same launch geometry as production gemv_nt_f16).
+// Each lane loads uint4 = 16 packed weight bytes = 32 int4 weights = one
+// G=32 group per chunk c (K elements 32c..32c+31). The 4 packed dwords are
+// dequantised to 16 packed FP16 K-pairs (4 per dword) and consumed by
+// v_dot2_f32_f16 against the activation K-pairs for all MT tokens.
+//
+// Activation staging in dynamic LDS is swizzled per 1024-K-element block
+// (512 half2 dwords) so lane l's quad q read is a conflict-free contiguous
+// uint4 at offset blk*512 + q*128 + l*4 (no padding; MT=8, K=4096 exactly
+// 64 KiB). Original activation dword j -> block j>>9, within block:
+// lane = (j&511)>>4, q = (j&15)>>2, sub = j&3, dest = blk*512 + q*128 +
+// lane*4 + sub. Tail blocks are padded to a full 512-dword block in LDS;
+// lanes with no chunk (c >= K/32) keep acc=0 and skip loads.
+//
+// Metadata is the same transposed [K/32, N] fp16 layout as the GEMM kernel:
+// scales[c*N + row], zeros[c*N + row] (NULL/ignored for symmetric mode 1).
+// Preconditions: K % 32 == 0, K >= 32, MT * padded_kd * 4 <= 65536,
+// X/W rows 16-byte aligned (K % 32 implies row stride alignment), scales/
+// zeros 2-byte aligned, 4-kind flags same as gemm_nt_w4a16_kernel.
+// Output Y is FP32 [M,N]; no intermediate FP16 weight matrix, no atomics.
+
+template <int MT, int MODE>
+static __device__ __forceinline__ void gemv_w4_body(
+        const __half* __restrict__ X, const uint8_t* __restrict__ W,
+        const uint16_t* __restrict__ scales, const uint16_t* __restrict__ zeros,
+        float* __restrict__ Y, uint32_t* sx, int M, int N, int K, int meta_row) {
+    const int kd = K / 2;                  // half2 dwords per activation row
+    const int k_blocks = (kd + 511) >> 9;  // 1024-K-element swizzle blocks
+    const int padded_kd = k_blocks << 9;
+    const int tid = threadIdx.x;
+
+    // Stage activations into the swizzled LDS layout (MT rows; padded rows 0).
+    for (int i = tid; i < MT * kd; i += 128) {
+        const int m = i / kd;
+        const int j = i - m * kd;
+        uint32_t v = 0u;
+        if (m < M) {
+            v = *reinterpret_cast<const uint32_t*>(
+                reinterpret_cast<const uint8_t*>(X) +
+                static_cast<size_t>(m) * K * 2 + static_cast<size_t>(j) * 4);
+        }
+        const int blk = j >> 9;
+        const int r = j & 511;
+        const int lane_j = r >> 4;
+        const int local = r & 15;
+        const int q = local >> 2;
+        const int sub = local & 3;
+        sx[m * padded_kd + (blk << 9) + (q << 7) + (lane_j << 2) + sub] = v;
+    }
+    __syncthreads();
+
+    const int wave = tid >> 5;
+    const int lane = tid & 31;
+    const int nwarps = gridDim.x * 4;
+    const int nchunks = K >> 5;  // G=32 groups per row
+
+    for (int row = blockIdx.x * 4 + wave; row < N; row += nwarps) {
+        const uint8_t* wrow = W + static_cast<size_t>(row) * (K / 2);
+        float acc[MT];
+        #pragma unroll
+        for (int m = 0; m < MT; ++m) acc[m] = 0.0f;
+
+        for (int t = 0; t < k_blocks; ++t) {
+            const int c = (t << 5) + lane;
+            if (c < nchunks) {
+                const uint4 wv = *reinterpret_cast<const uint4*>(wrow + c * 16);
+                const size_t midx = meta_row
+                    ? static_cast<size_t>(row) * nchunks + c
+                    : static_cast<size_t>(c) * N + row;
+                const uint16_t sb = scales[midx];
+                const uint32_t sc_s = w4_splat16(sb);
+                uint32_t off_s;
+                if (MODE == 1) {
+                    off_s = 0xE408E408u;
+                } else {
+                    const uint16_t zb = zeros[midx];
+                    off_s = w4_off_splat_from_zero_bits(zb);
+                }
+                const uint32_t wd[4] = {wv.x, wv.y, wv.z, wv.w};
+                const int abase = (t << 9) + (lane << 2);
+                #pragma unroll
+                for (int q = 0; q < 4; ++q) {
+                    uint32_t x = wd[q];
+                    if (MODE == 2) x ^= 0x88888888u;
+                    uint32_t dq[4];
+                    #pragma unroll
+                    for (int p = 0; p < 4; ++p) {
+                        const uint32_t tt = (p == 0) ? x : (x >> (4 * p));
+                        dq[p] = w4_deq_pair(tt, off_s, sc_s);
+                    }
+                    const int aoff = abase + (q << 7);
+                    #pragma unroll
+                    for (int m = 0; m < MT; ++m) {
+                        const uint4 xv = *reinterpret_cast<const uint4*>(
+                            &sx[m * padded_kd + aoff]);
+                        acc[m] = __builtin_amdgcn_fdot2(
+                            w4_as_h2(dq[0]), w4_as_h2(xv.x), acc[m], false);
+                        acc[m] = __builtin_amdgcn_fdot2(
+                            w4_as_h2(dq[1]), w4_as_h2(xv.y), acc[m], false);
+                        acc[m] = __builtin_amdgcn_fdot2(
+                            w4_as_h2(dq[2]), w4_as_h2(xv.z), acc[m], false);
+                        acc[m] = __builtin_amdgcn_fdot2(
+                            w4_as_h2(dq[3]), w4_as_h2(xv.w), acc[m], false);
+                    }
+                }
+            }
+        }
+
+        #pragma unroll
+        for (int off = 16; off > 0; off >>= 1) {
+            #pragma unroll
+            for (int m = 0; m < MT; ++m) acc[m] += __shfl_xor(acc[m], off);
+        }
+        if (lane == 0) {
+            #pragma unroll
+            for (int m = 0; m < MT; ++m) {
+                if (m < M) Y[static_cast<size_t>(m) * N + row] = acc[m];
+            }
+        }
+    }
+}
+
+#define GEMV_W4_DISPATCH_MODE(MODE)                                                      \
+    switch (mt_sel) {                                                                    \
+        case 1: gemv_w4_body<1, MODE>(X, W, sc, zr, Y, sx, M, N, K, meta_row); break;     \
+        case 2: gemv_w4_body<2, MODE>(X, W, sc, zr, Y, sx, M, N, K, meta_row); break;     \
+        case 4: gemv_w4_body<4, MODE>(X, W, sc, zr, Y, sx, M, N, K, meta_row); break;     \
+        default: gemv_w4_body<8, MODE>(X, W, sc, zr, Y, sx, M, N, K, meta_row); break;    \
+    }
+
+extern "C" __global__ __launch_bounds__(128)
+void gemv_nt_w4a16_kernel(const __half* __restrict__ X,
+                          const uint8_t* __restrict__ W,
+                          const __half* __restrict__ scales,
+                          const __half* __restrict__ zeros,
+                          float* __restrict__ Y,
+                          uint64_t M64, uint64_t N64, uint64_t K64,
+                          uint64_t flags64) {
+    extern __shared__ uint32_t sx[];
+    const int M = static_cast<int>(M64);
+    const int N = static_cast<int>(N64);
+    const int K = static_cast<int>(K64);
+    const uint16_t* sc = reinterpret_cast<const uint16_t*>(scales);
+    const uint16_t* zr = reinterpret_cast<const uint16_t*>(zeros);
+    const int mt_sel = (M <= 1) ? 1 : ((M <= 2) ? 2 : ((M <= 4) ? 4 : 8));
+    const int meta_row = static_cast<int>((flags64 >> 2) & 1u);  // 0=transposed [G,N], 1=row-major [N,G]
+    switch (static_cast<unsigned>(flags64) & 3u) {
+        case 0u: GEMV_W4_DISPATCH_MODE(0) break;
+        case 1u: GEMV_W4_DISPATCH_MODE(1) break;
+        default: GEMV_W4_DISPATCH_MODE(2) break;
+    }
+}
