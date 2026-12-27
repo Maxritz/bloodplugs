@@ -7,3 +7,5 @@ __pycache__/
 bloodplugs.zip
 llama.cpp-master/
 llama.cpp-master.zip
+data/wikitext-2/*.tokens.json
+

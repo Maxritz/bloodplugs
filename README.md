@@ -758,6 +758,26 @@ Formal validation phase on **real Llama-3.2-1B-Instruct layer-0 weights** (`D:\L
 - **Verdict:** validation **succeeded** for real-model projection correctness, planner calibration/accuracy and layout/regime behavior; **production unchanged** (c8 blob, W4A16 blob, selector/launcher untouched). Chunk kernels are evidence-backed decode candidates for a separate promotion review; small-M prefill is not justified; W4A16 end-to-end model quality (PPL) and full Blood runtime remain future work. Full report: [`docs/W4A16-TRANSFORMER-VALIDATION.md`](docs/W4A16-TRANSFORMER-VALIDATION.md); raw log [`docs/w4a16-transformer-bench-output.txt`](docs/w4a16-transformer-bench-output.txt); tests [`tests/test_transformer_validation.py`](tests/test_transformer_validation.py).
 - **Checks:** `tests/test_registry_profile.py` PASS (489 embedded profiles vs JSON, raw samples copy), `tests/test_planner_dll.py` PASS (102 unique profile (shape,flags) groups, all exact-fastest), `tests/test_transformer_validation.py` PASS (profile/report arithmetic, summary statistics, cumulative entries). `blood test` remains 15/15.
 
+### W4A16 model-quality evaluation (native HIP/Blood, no torch)
+
+After the kernel/projection validation, the next gate was model quality. `tests/w4a16_quality_native.py` + `kernels/w4a16_eval_ops.hip` implement a no-PyTorch Llama-3.2-1B-Instruct forward (projections/LM head via `bloodplugs.dll`, RMSNorm/NORM-RoPE/causal softmax/SiLU/logit stats via HIP helpers) and compare **Q8_0-dequantised reference** vs **W4A16 symmetric G=32 on all 16 layers' QKV/O/Gate/Up/Down projections**, both from the same real Q8_0 GGUF weights, on the held-out WikiText-2 test split (first 32,768 tokens = 16 × 2048 context windows, 32,752 predicted tokens, Llama-3.2 tokenizer, BOS once):
+
+| Metric | Q8_0 reference | W4A16 G=32 | Delta |
+|---|---:|---:|---:|
+| Perplexity (32,752 tokens) | **12.7604** | **14.8393** | **+16.29%** |
+| Mean NLL | 2.5463 | 2.6973 | +0.1509 |
+| Mean KL(Q8 ‖ W4) | — | 0.13919 nats | median 0.0999, p95 0.404 |
+| Top-1 agreement | — | **81.38%** | — |
+| Top-5 overlap / exact set match | — | **78.70%** / 24.37% | — |
+
+- **Layer-wise:** hidden-state residual RMS error is 11.2% at L0, drops to 5.8% at L1, then grows monotonically to 32.7% at L15; direct projection output error is largest for Attention-output (`o`, mean 10.4%) and Down (9.3%), then Up (8.9%), Gate (6.1%), QKV (3.4%).
+- **Sequence-level:** greedy 4 prompts × 16 tokens — mean matching prefix 3.75/16, token agreement 23.4%, 0/4 exact; divergence after 2–7 tokens.
+- **External cross-check:** reproducing llama.cpp's v1 perplexity protocol (BOS at each window start, last 1023 predictions scored) with Q8_ref gives final PPL **11.4772** vs llama.cpp native Q8_0 **11.4751** (0.018% final diff, max cumulative chunk diff 0.068%), validating the forward stack; the 12.76 vs 11.47 difference is purely the scoring protocol (ours scores all 2047 predictions per continuous window).
+- **Verdict:** **quality gate NOT passed for the naive symmetric G=32 quantiser** (PPL +16.3%, early greedy divergence). Production promotion remains on hold; next: improve group-32 quantisation (MSE-optimal scales/clipping, modes 0/2, possible mixed precision for O/Down), re-run this harness, and promote kernels only after quality targets pass.
+- **Checks:** `tests/test_quality_report.py` PASS (report provenance/model+corpus hashes, PPL/KL/top-k arithmetic, layer-wise and per-projection summaries, sequence arithmetic, cross-check thresholds, no-bloat/doc consistency, production `src/` isolation); `blood check` OK, `blood lint` 0 findings, `blood test` 15/15; existing registry/planner/transformer/DLL tests PASS.
+- **No-bloat rule for actual use:** the eval harness's temporary FP16 dequantisation is test-only. Production DLL loading must keep quantised weights in their native format (W4A16 = packed 4.5 bpw + metadata, fused LDS dequant; Q8_0 stays Q8_0) — no full-model FP16/FP32 copies in RAM/VRAM. The DLL will grow native quantised paths, not dequantised copies.
+- **Bring-up fix:** helper RoPE initially used NeoX split-half pairs; GGUF-format Llama uses `LLAMA_ROPE_TYPE_NORM` consecutive pairs. Fixed; GPU vs CPU NumPy forward parity is layer-wise cosine ≥ 0.99999 with identical top-1 IDs. Full report: [`docs/W4A16-MODEL-QUALITY.md`](docs/W4A16-MODEL-QUALITY.md); raw log [`docs/w4a16-quality-native-output.txt`](docs/w4a16-quality-native-output.txt); report [`docs/w4a16-quality-native-report.json`](docs/w4a16-quality-native-report.json).
+
 ### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
 
 The W4A16 execution family is now callable through the plugin C ABI while the production INT4 c8 kernel and its embedded blob (`src/kernel_blob.blood`) remain unchanged:
@@ -822,6 +842,8 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `tests/w4a16_chunk_probe.py` | M=8 K-chunked LDS experiment: exactness, resources/occupancy, round-robin benchmark vs W4 GEMM/GEMV + f16 baselines |
 | `tests/w4a16_smallm_probe.py` | 16×64 / 32×64 / 64×64 small-M GEMM exactness, resources, M sweep and mode/layout comparisons |
 | `tests/w4a16_transformer_bench.py` | Real-model Llama-3.2-1B layer-0 projection validation harness (decode M=1–8, prefill 128–8192 incl. 4K/8K, both layouts, calibration/validation, raw-sample profile emission, cumulative layer timing) |
+| `kernels/w4a16_eval_ops.hip`, `tests/w4a16_quality_native.py` | Native HIP/Blood (no torch) full-model Llama-3.2-1B quality evaluation: Q8_0-dequant reference vs W4A16 G=32 (WikiText-2 held-out PPL/NLL, KL, top-1/top-5, layer/projection error, greedy sequences, automatic llama.cpp Q8_0 protocol cross-check) |
+| `tests/test_quality_report.py` | Pure-Python validation of the W4A16 model-quality report, corpus/model hashes, arithmetic, external llama.cpp cross-check thresholds, no-bloat rule and production isolation |
 | `tests/test_registry_profile.py` | Registry C ABI/resources/occupancy/predicate tests + profile schema, registry cross-check, negative validator cases, embedded 489-profile store vs JSON, raw-sample copy and generator freshness |
 | `tests/test_planner_dll.py` | Planner C ABI tests: embedded-only policy, experimental ranking, layout/mode/shape decisions, fallback, invalid args, all 489 profiles / 102 groups fast check, production selector unchanged |
 | `tests/test_transformer_validation.py` | Pure-Python validation of transformer profile document + calibration/validation reports: provenance, workloads, raw samples, E_prediction, summaries, cumulative layer entries |
@@ -834,6 +856,8 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `docs/SCMU-PLANNER.md` | W4A16 planner C ABI, policies, selection rules, measured-result table, production-unchanged status and limits |
 | `docs/W4A16-TRANSFORMER-VALIDATION.md` | Formal real-model transformer projection validation report: methodology, cold/calibration, planner accuracy, winners, cumulative layer latency, verdict and promotion assessment |
 | `docs/LLAMA-CPP-VRAM-BENCH.md` | Full-model llama.cpp ROCm VRAM-resident reference baseline (4K/8K prefill+decode, VRAM) — separate from Blood projection results |
+| `docs/W4A16-MODEL-QUALITY.md`, `docs/w4a16-quality-native-report.json`, `docs/w4a16-quality-native-output.txt` | W4A16 model-quality evaluation: methodology, held-out PPL/KL/top-k/layer-wise/sequence results, llama.cpp Q8_0 cross-check, verdict and no-bloat production rule |
+| `data/wikitext-2/` | Held-out WikiText-2 test split (`test.txt`, SHA-256 `d790b833…`) + provenance/README; tokenized cache is git-ignored and reproducible |
 | `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
 | `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |
 

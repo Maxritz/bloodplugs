@@ -1,0 +1,77 @@
+W4A16 model-quality evaluation (native HIP/Blood path, no torch)
+started 2026-12-27T18:42:52Z
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+wikitext tokens: cached 299668 tokens, text sha256=d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0
+eval: 16 windows x 2048 context = 32752 predicted tokens (token budget 32768, corpus 299668 tokens)
+llama.cpp native Q8_0 reference: 16 chunks in 8.0s, cumulative PPL 10.5688 .. 11.4751 (final 11.4751)
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 20.0s (logits buffers 2 x 1.05 GB)
+  window 1/16: NLL q8=2.1813 w4=2.2954 KL=0.13796 top1=84.76% top5overlap=79.25% top5set=24.96% elapsed=1.2s
+  window 2/16: NLL q8=2.7521 w4=2.8825 KL=0.11906 top1=81.63% top5overlap=80.58% top5set=28.82% elapsed=2.4s
+  window 3/16: NLL q8=2.8212 w4=2.9624 KL=0.10874 top1=83.63% top5overlap=81.44% top5set=29.07% elapsed=3.6s
+  window 4/16: NLL q8=2.5535 w4=2.6704 KL=0.12265 top1=83.78% top5overlap=79.87% top5set=27.41% elapsed=4.8s
+  window 5/16: NLL q8=2.3912 w4=2.5375 KL=0.14441 top1=81.44% top5overlap=78.69% top5set=25.84% elapsed=6.0s
+  window 6/16: NLL q8=2.1743 w4=2.3685 KL=0.16442 top1=81.44% top5overlap=76.25% top5set=20.42% elapsed=7.1s
+  window 7/16: NLL q8=2.2061 w4=2.4041 KL=0.16763 top1=81.39% top5overlap=76.12% top5set=20.96% elapsed=8.3s
+  window 8/16: NLL q8=2.4500 w4=2.6002 KL=0.14247 top1=80.36% top5overlap=78.05% top5set=22.86% elapsed=9.5s
+  window 9/16: NLL q8=2.7135 w4=2.8782 KL=0.14867 top1=78.85% top5overlap=77.25% top5set=22.67% elapsed=10.7s
+  window 10/16: NLL q8=2.6322 w4=2.8004 KL=0.14777 top1=80.26% top5overlap=78.62% top5set=24.18% elapsed=11.9s
+  window 11/16: NLL q8=2.4524 w4=2.6074 KL=0.14673 top1=79.29% top5overlap=78.94% top5set=23.74% elapsed=13.1s
+  window 12/16: NLL q8=2.7276 w4=2.8659 KL=0.14103 top1=81.53% top5overlap=79.42% top5set=25.40% elapsed=14.3s
+  window 13/16: NLL q8=2.5640 w4=2.7076 KL=0.12243 top1=83.00% top5overlap=79.24% top5set=23.89% elapsed=15.5s
+  window 14/16: NLL q8=2.6653 w4=2.8289 KL=0.14376 top1=79.78% top5overlap=78.25% top5set=23.11% elapsed=16.7s
+  window 15/16: NLL q8=2.6123 w4=2.7424 KL=0.13036 top1=81.39% top5overlap=78.28% top5set=22.33% elapsed=17.9s
+  window 16/16: NLL q8=2.8448 w4=3.0046 KL=0.13888 top1=79.48% top5overlap=78.98% top5set=24.33% elapsed=19.1s
+HELD-OUT: Q8 PPL=12.7604 (NLL 2.5463); W4A16 PPL=14.8393 (NLL 2.6973); deltaNLL=+0.1509, PPL ratio=1.1629 (+16.29%)
+KL mean=0.13919 median=0.09987 p95=0.40420 max=4.62742; top1=81.38% top5_overlap=78.70% top5_set=24.37%
+layer-wise evaluation on window 0 ...
+layer hidden-state error (W4A16 vs Q8_ref):
+  L00: rms_rel=11.197% cosine=0.993778
+  L01: rms_rel=5.805% cosine=0.998499
+  L02: rms_rel=6.902% cosine=0.997807
+  L03: rms_rel=8.022% cosine=0.996959
+  L04: rms_rel=9.359% cosine=0.995761
+  L05: rms_rel=9.892% cosine=0.995279
+  L06: rms_rel=10.473% cosine=0.994665
+  L07: rms_rel=10.990% cosine=0.994105
+  L08: rms_rel=11.516% cosine=0.993501
+  L09: rms_rel=12.457% cosine=0.992328
+  L10: rms_rel=13.088% cosine=0.991518
+  L11: rms_rel=14.590% cosine=0.989367
+  L12: rms_rel=16.278% cosine=0.986698
+  L13: rms_rel=18.436% cosine=0.982870
+  L14: rms_rel=21.379% cosine=0.976906
+  L15: rms_rel=32.735% cosine=0.950993
+per-projection output error (W4A16 on same input vs Q8_ref):
+  qkv : mean rms_rel=3.447% max=4.219% cos=0.999392 min_cos=0.999110 max_abs=0.7233
+  o   : mean rms_rel=10.376% max=13.484% cos=0.994487 min_cos=0.991045 max_abs=0.5068
+  gate: mean rms_rel=6.093% max=7.778% cos=0.998108 min_cos=0.996987 max_abs=1.4926
+  up  : mean rms_rel=8.933% max=9.677% cos=0.995979 min_cos=0.995356 max_abs=1.4558
+  down: mean rms_rel=9.273% max=11.038% cos=0.995603 min_cos=0.993961 max_abs=4.8101
+sequence-level greedy evaluation (4 prompts x 16 tokens):
+  prompt 0: prefix=2/16 agree=12.5% first_div=2 q8=[12366, 13, 578, 469, 3168, 301, 22703, 374]... w4=[12366, 13, 12366, 374, 264, 3363, 7559, 304]...
+  prompt 1: prefix=6/16 agree=37.5% first_div=6 q8=[279, 12585, 596, 20514, 11, 264, 3169, 2362]... w4=[279, 12585, 596, 20514, 11, 264, 20333, 28568]...
+  prompt 2: prefix=0/16 agree=0.0% first_div=0 q8=[578, 13180, 8111, 6437, 1606, 315, 264, 25885]... w4=[3639, 374, 279, 1925, 2944, 369, 279, 13180]...
+  prompt 3: prefix=7/16 agree=43.8% first_div=7 q8=[262, 471, 264, 489, 293, 881, 2, 3475]... w4=[262, 471, 264, 489, 293, 881, 2, 13688]...
+SEQUENCE: mean prefix=3.8/16, mean agreement=23.4%, exact=0/4
+cross-checking Q8_ref forward against llama.cpp native Q8_0 ...
+native Q8_ref under llama.cpp protocol: cumulative PPL 10.5636 .. 11.4772 (16368 scored predictions)
+CROSS-CHECK: final PPL harness=11.4772 vs llama.cpp=11.4751 (max cumulative rel diff 0.067%); passed=True
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-quality-native-report.json
+done in 97.4s
