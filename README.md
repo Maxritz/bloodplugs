@@ -847,6 +847,27 @@ Six-config evaluator-only matrix on the same asymmetric mode-0 G=32 runtime form
 **Full `.w4awq` model-path validation** (`tests/w4a16_v4_model_path.py`, `docs/w4a16-v4-model-path-report.json`): loads frozen v3 archive through the experimental loader; compares `awq_kernel` (separate AWQ module/API) vs `fused_ops` (adjacent-op AWQ fusion + existing W4A16 API). Logits bit-exact between modes (0/262,668,288 diff); quality identical on all three v4 corpora and matches control; greedy 6×16 prefix 7.83/16, agreement 48.96%, 2/6 exact. Full-forward throughput (M=1/8/128/512 tokens): `fused_ops` 60.34/77.92/86.71/164.71 ms (16.57/102.68/1476.2/3108.5 tok/s) vs `awq_kernel` 62.15/76.52/89.54/168.18 ms (16.09/104.55/1429.5/3044.3 tok/s). Memory/setup: archive load+verify 0.52 s (0.27 s nohash), convert 0.29 s, model init 16.41 s, 80-tensor upload 0.156 s; GPU used 5,497→6,101 MB (upload adds 604 MB matching quantized payload, no FP16 copy), payload peak 6,101 MB; system RSS 90→708→2,705 MB after upload, peak working set 6,925 MB.
 - **Artifacts/tests:** `docs/W4A16-QUANT-OPT-V4.md`, `docs/w4a16-v4-*.json`, `data/v4-validation/`, `data/calibration/v4/`, `tests/w4a16_v4_analysis.py`, `tests/w4a16_v4_calibrate.py`, `tests/w4a16_v4_evaluate.py`, `tests/w4a16_v4_model_path.py`, `tests/test_w4a16_v4_reports.py`.
 
+### W4A16 Quality Optimisation v5 (outlier-aware O/Down experiments)
+
+**Control preserved:** frozen v3 `combined-kl-g32`; production blobs/selector/kernels unchanged; No W4A8/W4A4; no full-precision runtime weight copies; gates unchanged. Evaluator-only HIP helpers (`eval_gather_cols_kernel`, `eval_add_f32_kernel`) added for E4; opt-in residual path in `tests/w4a16_quality_native.py`.
+
+**Calibration/control:** 16,384 training-only tokens = 4 WikiText-2 train + 4 PTB train windows (8×2,048), cached O/Down activations (32 fp16 tensors, 19.4 s), tail NLL weights 1,638/16,376 (threshold 7.3111, weight 3.0). Only O and Down recalibrated; QKV/Gate/Up frozen v3. Existing control reference metrics recorded (v3 WikiText-2 validation +2.74%/KL 0.03184/top-1 90.99% lenient pass; PTB test +3.53%/0.04901/87.96% lenient fail; v4 corpora all FAIL). E0 on mixed calibration: cal KL 0.03809, top-1 89.69%, O/Down output error 5.76%/3.06%, O/Down weight RMS 9.62%/10.57%, kernel M1/M128 0.2080/0.6493 ms, full decode 52.25 ms.
+
+**Experiments (same report structure; calibration train metrics only):**
+
+| ID | Experiment | Cal KL | Cal top-1 % | O/Down output err % | O/Down weight RMS % | Extra bytes | Kernel M1 ms | Full decode ms | Screening |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| E0 | Frozen control | 0.03809 | 89.69 | 5.76 / 3.06 | 9.62 / 10.57 | 0 | 0.2080 | 52.25 | reference |
+| E1 | Robust AWQ (winsorized99) | 0.03517 | 89.46 | 5.33 / 2.94 | 9.63 / 10.62 | 0 | 0.2048 | 55.20 | reject (top-1 −0.23 pp; full latency 1.056×) |
+| E2 | Adaptive clipping (channel-sensitive, grid 0.75–1.10) | 0.03380 | 90.05 | 5.32 / 2.59 | 9.55 / 10.56 | 0 | 0.2012 | 54.82 | **PASS** (avg err −11.45%, KL −0.00429, top-1 +0.37 pp) |
+| E3 | Combined reconstruction (robust AWQ + adaptive clipping) | 0.03518 | 89.56 | 5.32 / 2.93 | 9.57 / 10.59 | 0 | 0.1980 | 54.95 | reject (full latency 1.052× only) |
+| E4 | Outlier protection (E3 + fp16 residual top-16 channels/matrix) | 0.03455 | 89.53 | 5.47 / 2.55 | 9.54 / 10.58 | 2,099,200 | 0.3050 | 60.41 | reject (kernel 1.466×, full 1.156×) |
+
+- E4 protects 512 outlier channels total (16/matrix × 32 O/Down matrices), 2,099,200 B metadata = 0.34% of base format (below 1% limit), strongest Down output-error reduction (−16.59%) but 3 extra launches per O/Down projection cost ~15% full decode latency. E1/E3 full-forward latency ratios (1.056/1.052) for structurally identical kernels are sequential-run noise (~5%); E1 also fails top-1 rule.
+- **Independent held-out validation of selected E2** (untouched v4 corpora; PTB test not used): WikiText-103 test PPL +3.44%/KL 0.04251/top-1 89.15%/tail KL 0.05340/hidden L15 15.27% → FAIL; PTB validation +4.07%/0.04316/88.35%/0.05311/14.38% → FAIL; Gutenberg Pride and Prejudice +6.07%/0.12919/81.07%/0.16581/22.80% → FAIL. Lenient and strict gates fail on all three; E2 improves WikiText-103 PPL and PTB validation KL/top-1/tail/hidden but cannot clear the cross-domain top-1 gate.
+- **Decision:** retain frozen v3 `combined-kl-g32`; stop this optimisation cycle; no candidate promoted; production promotion blocked; No automatic production promotion. Total script wall time 844 s (14.1 min); calibration eval+benchmark ~10.4–10.6 s per experiment.
+- **Artifacts/tests:** `docs/W4A16-QUANT-OPT-V5.md`, `docs/w4a16-v5-experiment-report.json`, `docs/w4a16-v5-experiment-output.txt`, `tests/w4a16_quant_v5.py`, `tests/test_w4a16_v5_report.py`.
+
 ### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
 
 The W4A16 execution family is now callable through the plugin C ABI while the production INT4 c8 kernel and its embedded blob (`src/kernel_blob.blood`) remain unchanged:
@@ -920,6 +941,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `kernels/w4a16_awq.hip`, `tools/build_w4a16_awq.ps1`, `tools/w4awq_format.py`, `tools/export_w4a16_awq.py`, `tests/w4a16_v3_plugin_bench.py` | Experimental W4A16+AWQ isolated kernel module, `.w4awq` v1 format/loader/exporter, plugin host/device API validation and projection benchmark |
 | `tests/test_w4awq_format.py`, `tests/test_w4a16_awq_dll.py`, `tests/test_w4a16_v3_reports.py` | Format/loader unit tests, AWQ C ABI host/device/flag/fallback tests, v3 freeze/validation/runtime/plugin report tests |
 | `tests/w4a16_v4_analysis.py`, `tests/w4a16_v4_calibrate.py`, `tests/w4a16_v4_evaluate.py`, `tests/w4a16_v4_model_path.py`, `tests/test_w4a16_v4_reports.py` | v4 PTB diagnostic, training-only mixed-domain calibration candidates, untouched-corpus evaluation, full `.w4awq` model-path quality/throughput/memory validation and report tests |
+| `tests/w4a16_quant_v5.py`, `tests/test_w4a16_v5_report.py` | v5 evaluator-only outlier-aware O/Down experiments E0–E4 (robust AWQ, adaptive clipping, combined reconstruction, outlier protection), cached training activations, held-out validation of the selected candidate and report/doc validation |
 | `tests/test_quant_v2.py`, `tests/test_quant_v2_report.py` | Pure-CPU tests for GPTQ/AWQ/tail-aware primitives and v2 report/provenance/tail-metric/gate/doc validation |
 | `data/wikitext-2-train/` | WikiText-2 train split calibration slice (first 16,384 tokens, `calibration.llama32.tokens.json`) + provenance README; disjoint from held-out test split |
 | `tests/test_registry_profile.py` | Registry C ABI/resources/occupancy/predicate tests + profile schema, registry cross-check, negative validator cases, embedded 489-profile store vs JSON, raw-sample copy and generator freshness |
@@ -939,6 +961,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `docs/W4A16-QUANT-OPT-V2.md`, `docs/w4a16-quant-opt-v2-report.json`, `docs/w4a16-quant-opt-v2-output.txt` | W4A16 Quality Optimisation v2: GPTQ/AWQ/tail-KL methods, 6-config control matrix, held-out and calibration-split quality, tail/logit metrics, performance/storage, lenient-pass/strict-fail verdict and v3 directions |
 | `docs/W4A16-QUANT-OPT-V3.md`, `docs/w4a16-v3-*.json`, `data/validation/` | W4A16 v3: frozen candidate manifest, independent WikiText-2 validation + PTB test results, AWQ fusion, experimental `.w4awq` format/plugin APIs and benchmarks; partial independent confirmation, promotion blocked |
 | `docs/W4A16-QUANT-OPT-V4.md`, `docs/w4a16-v4-*.json`, `data/v4-validation/`, `data/calibration/v4/` | W4A16 v4: PTB domain-shift analysis, training-only domain-diverse calibration candidates, new untouched corpora evaluation, full `.w4awq` model-path validation; no candidate passes cross-domain gate, promotion blocked |
+| `docs/W4A16-QUANT-OPT-V5.md`, `docs/w4a16-v5-experiment-report.json`, `docs/w4a16-v5-experiment-output.txt` | W4A16 v5: O/Down outlier-aware experiments E0–E4 (robust AWQ, adaptive clipping, combined reconstruction, outlier protection), calibration metrics, screening and independent validation of E2; control retained, optimisation cycle stopped |
 | `data/wikitext-2/` | Held-out WikiText-2 test split (`test.txt`, SHA-256 `d790b833…`) + provenance/README; tokenized cache is git-ignored and reproducible |
 | `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
 | `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |

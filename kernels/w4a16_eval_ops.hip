@@ -406,3 +406,24 @@ extern "C" __global__ void eval_logit_error_kernel(const float* q, const float* 
         top5_abs[row] = top5 / 5.0f;
     }
 }
+
+// W4A16 v5 outlier protection (evaluator-only): gather B input columns per row
+// and add an fp16 GEMM residual correction into FP32 output.
+extern "C" __global__ void eval_gather_cols_kernel(const __half* src, const int32_t* idx,
+                                                    __half* dst, uint64_t M, uint64_t K,
+                                                    uint64_t B) {
+    const uint64_t n = M * B;
+    for (uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; i < n;
+         i += (uint64_t)gridDim.x * blockDim.x) {
+        const uint64_t m = i / B;
+        const uint64_t b = i - m * B;
+        dst[i] = src[m * K + (uint64_t)idx[b]];
+    }
+}
+
+extern "C" __global__ void eval_add_f32_kernel(float* dst, const float* src, uint64_t n) {
+    for (uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; i < n;
+         i += (uint64_t)gridDim.x * blockDim.x) {
+        dst[i] += src[i];
+    }
+}

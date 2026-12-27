@@ -272,6 +272,7 @@ class NativeModel:
         self.w4 = []
         self.w4_stats = []
         self.w4_inv_scale = []
+        self.w4_outlier = []
         for l in range(LAYERS):
             mats = self.load_layer_mats(l)
             q8l = {}
@@ -287,6 +288,7 @@ class NativeModel:
                 self.w4.append({})
                 self.w4_stats.append({})
                 self.w4_inv_scale.append({})
+                self.w4_outlier.append({})
                 self.log.line(f"loaded layer {l+1}/{LAYERS} Q8-ref weights (default W4 skipped)")
         # reusable activation buffers for max_t
         T = max_t
@@ -319,6 +321,7 @@ class NativeModel:
         self.ids_next = dalloc(T * 4)
         # AWQ evaluator-only activation path scratch + logit-error stats buffers
         self.scale_buf = dalloc(T * FFN * 2)
+        self.outlier_x_buf = dalloc(T * 128 * 2)
         self.err_mean = dalloc(T * 4)
         self.err_max = dalloc(T * 4)
         self.err_top1 = dalloc(T * 4)
@@ -361,20 +364,28 @@ class NativeModel:
         if inv is not None:
             arr = np.ascontiguousarray(inv, dtype=np.float16)
             pi = dalloc(arr.nbytes); dwrite(pi, arr)
-        return (pw, ps, pz, mode), pi
+        outl = None
+        if q.get("outlier_idx") is not None:
+            idx = np.ascontiguousarray(q["outlier_idx"], dtype=np.int32)
+            res = np.ascontiguousarray(q["outlier_res"], dtype=np.float16)
+            pid = dalloc(idx.nbytes); dwrite(pid, idx)
+            prs = dalloc(res.nbytes); dwrite(prs, res)
+            outl = (pid, prs, int(idx.size), int(res.shape[1]))
+        return (pw, ps, pz, mode), pi, outl
 
     def build_w4_layer(self, l: int, mats: dict[str, np.ndarray]):
-        w4l, stats, invs = {}, {}, {}
+        w4l, stats, invs, outls = {}, {}, {}, {}
         for name, w in mats.items():
             if self.w4_quant is None:
                 packed, sc = quantize_w4(w)
                 q = {"packed": packed, "scales_t": sc, "zeros_t": None, "mode": 1, "stats": None}
             else:
                 q = self.w4_quant(w, name, l)
-            w4l[name], invs[name] = self._upload_w4(q)
+            w4l[name], invs[name], outls[name] = self._upload_w4(q)
             stats[name] = q.get("stats")
         self.w4_stats.append(stats)
         self.w4_inv_scale.append(invs)
+        self.w4_outlier.append(outls)
         return w4l
 
     def free_w4(self):
@@ -388,9 +399,16 @@ class NativeModel:
             for pi in layer.values():
                 if pi:
                     assert int(lib.bloodplugs_dev_free(pi)) == 0
+        for layer in getattr(self, "w4_outlier", []):
+            for outl in layer.values():
+                if outl is not None:
+                    for ptr in (outl[0], outl[1]):
+                        if ptr:
+                            assert int(lib.bloodplugs_dev_free(ptr)) == 0
         self.w4 = []
         self.w4_stats = []
         self.w4_inv_scale = []
+        self.w4_outlier = []
 
     def requantize_w4(self, w4_quant):
         """Replace all W4 projection buffers without reloading Q8 reference weights."""
@@ -407,13 +425,14 @@ class NativeModel:
         self.free_w4()
         self.w4_quant = None
         for l in range(LAYERS):
-            w4l, stats, invs = {}, {}, {}
+            w4l, stats, invs, outls = {}, {}, {}, {}
             for name, q in layers_precomputed[l].items():
-                w4l[name], invs[name] = self._upload_w4(q)
+                w4l[name], invs[name], outls[name] = self._upload_w4(q)
                 stats[name] = q.get("stats")
             self.w4.append(w4l)
             self.w4_stats.append(stats)
             self.w4_inv_scale.append(invs)
+            self.w4_outlier.append(outls)
         assert len(self.w4) == LAYERS
 
     def upload_f32(self, name: str) -> int:
@@ -426,11 +445,27 @@ class NativeModel:
     def klaunch(self, name, gx, block, vals):
         GP.launch_args(self.mod.fn(name), int(gx), int(block), 0, vals)
 
+    def _apply_outlier_correction(self, layer: int, name: str, a_ptr: int, c_ptr: int, T: int, N: int, K: int):
+        outl = getattr(self, "w4_outlier", [{}] * LAYERS)[layer].get(name) if layer < len(getattr(self, "w4_outlier", [])) else None
+        if outl is None:
+            return
+        pid, prs, B, _ = outl
+        gx = min((T * B + 255) // 256, 65535)
+        self.klaunch("eval_gather_cols_kernel", gx, 256,
+                     [GP.ptr_arg(a_ptr), GP.ptr_arg(pid), GP.ptr_arg(self.outlier_x_buf),
+                      ctypes.c_uint64(T), ctypes.c_uint64(K), ctypes.c_uint64(B)])
+        rc = int(lib.bloodplugs_dev_gemm_f16(self.outlier_x_buf, prs, self.scratch_proj, T, N, B))
+        assert rc == 0, f"outlier correction gemm rc={rc}"
+        gx2 = min((T * N + 255) // 256, 65535)
+        self.klaunch("eval_add_f32_kernel", gx2, 256,
+                     [GP.ptr_arg(c_ptr), GP.ptr_arg(self.scratch_proj), ctypes.c_uint64(T * N)])
+
     def proj(self, variant: str, layer: int, name: str, a_ptr: int, c_ptr: int, T: int, N: int, K: int,
              pre_scaled: bool = False):
         if variant == "q8":
             rc = int(lib.bloodplugs_dev_gemm_f16(a_ptr, self.q8[layer][name], c_ptr, T, N, K))
         else:
+            orig_a_ptr = a_ptr
             inv_ptr = self.w4_inv_scale[layer][name]
             wp, sp, pz, mode = self.w4[layer][name]
             zp = pz if mode == 0 else self.zero_dummy
@@ -446,6 +481,8 @@ class NativeModel:
                     a_ptr = self.scale_buf
                 rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, c_ptr,
                                                          T, N, K, 32, mode, 4))
+            if rc == 0:
+                self._apply_outlier_correction(layer, name, orig_a_ptr, c_ptr, T, N, K)
         if rc != 0:
             raise RuntimeError(f"projection {variant} layer {layer} {name} failed rc={rc}")
 
@@ -578,6 +615,7 @@ class NativeModel:
 
     def capture_error(self, layer, name, a_ptr, c_q8_ptr, T, N, K):
         # compute W4 projection on the same input and compare outputs on host
+        orig_a_ptr = a_ptr
         inv_ptr = self.w4_inv_scale[layer][name]
         if inv_ptr:
             gx = min((T * K + 255) // 256, 65535)
@@ -593,6 +631,13 @@ class NativeModel:
         rc = int(lib.bloodplugs_sync()); assert rc == 0
         q = dread(c_q8_ptr, (T, N), np.float32)
         w = dread(self.scratch_proj, (T, N), np.float32)
+        outl = self.w4_outlier[layer].get(name) if layer < len(self.w4_outlier) else None
+        if outl is not None:
+            pid, prs, B, _ = outl
+            idx = dread(pid, (B,), np.int32).astype(np.int64)
+            res = dread(prs, (N, B), np.float16).astype(np.float32)
+            a_orig = dread(orig_a_ptr, (T, K), np.float16).astype(np.float32)
+            w = w + (a_orig[:, idx] @ res.T).astype(np.float32)
         d = w.astype(np.float64) - q.astype(np.float64)
         qn = float(np.linalg.norm(q.astype(np.float64)))
         wn = float(np.linalg.norm(w.astype(np.float64)))

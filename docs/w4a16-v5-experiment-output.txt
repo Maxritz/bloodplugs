@@ -1,0 +1,54 @@
+W4A16 Quality Optimisation v5: outlier-aware 25-minute experiment plan
+started 2026-12-27T22:41:19Z
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 18.9s (logits buffers 2 x 1.05 GB)
+building calibration activation cache (O and Down inputs, 8 train windows) ...
+cache ready in 19.4s, 32 activation tensors
+quantising O/Down for E1-E4 layer by layer (shared activation cache, tail Hessian, AWQ searches) ...
+layer 1/16 quantised O/Down for E1-E4 in 38.2s (elapsed 84.5s)
+layer 2/16 quantised O/Down for E1-E4 in 38.1s (elapsed 122.7s)
+layer 3/16 quantised O/Down for E1-E4 in 37.9s (elapsed 160.6s)
+layer 4/16 quantised O/Down for E1-E4 in 37.9s (elapsed 198.5s)
+layer 5/16 quantised O/Down for E1-E4 in 38.6s (elapsed 237.0s)
+layer 6/16 quantised O/Down for E1-E4 in 38.7s (elapsed 275.7s)
+layer 7/16 quantised O/Down for E1-E4 in 38.0s (elapsed 313.7s)
+layer 8/16 quantised O/Down for E1-E4 in 38.0s (elapsed 351.7s)
+layer 9/16 quantised O/Down for E1-E4 in 38.2s (elapsed 389.9s)
+layer 10/16 quantised O/Down for E1-E4 in 38.3s (elapsed 428.2s)
+layer 11/16 quantised O/Down for E1-E4 in 42.7s (elapsed 470.9s)
+layer 12/16 quantised O/Down for E1-E4 in 38.9s (elapsed 509.8s)
+layer 13/16 quantised O/Down for E1-E4 in 39.8s (elapsed 549.6s)
+layer 14/16 quantised O/Down for E1-E4 in 39.9s (elapsed 589.5s)
+layer 15/16 quantised O/Down for E1-E4 in 39.7s (elapsed 629.2s)
+layer 16/16 quantised O/Down for E1-E4 in 39.3s (elapsed 668.6s)
+[E0] Frozen control (combined-kl-g32): calKL=0.03809 calTop1=89.69% O_out=5.76% Down_out=3.06% wRMS_O/D=9.62/10.57% meta+=0B latM1=0.2080ms latM128=0.6493ms fullFwdM1=52.25ms (10.5s wall, eval 9.8s)
+[E1] Robust AWQ: calKL=0.03517 calTop1=89.46% O_out=5.32% Down_out=2.94% wRMS_O/D=9.63/10.62% meta+=0B latM1=0.2048ms latM128=0.6340ms fullFwdM1=55.20ms (170.9s wall, eval 9.7s)
+[E2] Adaptive clipping: calKL=0.03380 calTop1=90.05% O_out=5.32% Down_out=2.59% wRMS_O/D=9.55/10.56% meta+=0B latM1=0.2012ms latM128=0.6323ms fullFwdM1=54.82ms (179.4s wall, eval 9.8s)
+[E3] Combined reconstruction: calKL=0.03518 calTop1=89.56% O_out=5.32% Down_out=2.93% wRMS_O/D=9.57/10.58% meta+=0B latM1=0.1980ms latM128=0.6439ms fullFwdM1=54.95ms (98.0s wall, eval 9.8s)
+[E4] Outlier protection: calKL=0.03455 calTop1=89.53% O_out=5.47% Down_out=2.55% wRMS_O/D=9.54/10.58% meta+=2099200B latM1=0.3050ms latM128=0.7475ms fullFwdM1=60.41ms (16.2s wall, eval 9.9s)
+[E1] screening: pass=False reasons=['calibration top-1 degraded by -0.23 pp (> -0.2 pp)', 'full decode-forward latency ratio 1.056 exceeds 1.05'] (O -7.48%, Down -3.92%, avg -5.70%, dKL -0.00293, dTop1 -0.23pp, meta_bytes 0/6086983, decode_kernel_lat_ratio 0.984, full_decode_lat_ratio 1.056)
+[E2] screening: pass=True reasons=['all screening rules passed'] (O -7.59%, Down -15.31%, avg -11.45%, dKL -0.00429, dTop1 +0.37pp, meta_bytes 0/6086983, decode_kernel_lat_ratio 0.967, full_decode_lat_ratio 1.049)
+[E3] screening: pass=False reasons=['full decode-forward latency ratio 1.052 exceeds 1.05'] (O -7.57%, Down -4.21%, avg -5.89%, dKL -0.00292, dTop1 -0.13pp, meta_bytes 0/6086983, decode_kernel_lat_ratio 0.952, full_decode_lat_ratio 1.052)
+[E4] screening: pass=False reasons=['O/Down kernel latency ratio 1.466 exceeds 1.05', 'full decode-forward latency ratio 1.156 exceeds 1.05'] (O -5.01%, Down -16.59%, avg -10.80%, dKL -0.00354, dTop1 -0.16pp, meta_bytes 2099200/6086983, decode_kernel_lat_ratio 1.466, full_decode_lat_ratio 1.156)
+screen selected E2; running independent held-out validation on v4 corpora ...
+[E2 | wikitext103-test] PPL_delta=+3.44% KL=0.04251 top1=89.15% lenient=False strict=False
+[E2 | ptb-valid] PPL_delta=+4.07% KL=0.04316 top1=88.35% lenient=False strict=False
+[E2 | gutenberg-pride-prejudice] PPL_delta=+6.07% KL=0.12919 top1=81.07% lenient=False strict=False
+independent validation did not pass all gates; decision: retain v3 control and stop (no promotion)
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v5-experiment-report.json; total 844.0s
