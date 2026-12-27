@@ -1,6 +1,6 @@
 # W4A16 Engineering Specification — Weight-only INT4 × FP16 Cooperative Matrix Path
 
-**Status:** Phase 0 packer, Phase 1 baseline GEMM and Phase 3 decode/batched GEMV implemented and measured (see §13–§14); small-M tile, integration and transformer benchmarks pending
+**Status:** Phase 0 packer, Phase 1 baseline GEMM, Phase 3 decode/batched GEMV and Phase 4 C ABI integration with layout-aware dispatch implemented and measured (see §13–§15); small-M tile, Phase 2 tuning and transformer benchmarks pending
 **Target:** AMD RX 6700 XT / Navi 22 (`gfx1031`), 80 SIMD32 @ 2424 MHz, 96 MiB Infinity Cache, 384 GB/s theoretical DRAM
 **Host stack:** Blood 0.0.25 cdylib, ROCm 10 `amdhip64_7.dll`, Windows
 **Related:** [`README.md`](../README.md), [`SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md), `kernels/gemm.hip`
@@ -331,41 +331,45 @@ flowchart LR
 
 ## 6. Proposed C ABI (integration phase, after kernel gates pass)
 
-Names follow existing `bloodplugs_*` conventions. Exact signatures to be finalised in integration; semantic contract is fixed here.
+Implemented as a separate, opt-in C ABI (Phase 4). The existing FP16/INT8/INT16/INT4 exports and the production `src/kernel_blob.blood` module are unchanged; W4A16 lives in its own on-demand module `src/w4a16_blob.blood` and is disabled until `bloodplugs_set_w4a16_enabled(1)` is called.
 
 ```c
-/* Flags (bits 0-1 = mode, bit 2 = metadata layout) */
+/* Flags (bits 0-1 = mode, bit 2 = metadata layout; values 0..7 only) */
 #define BP_W4_UNSIGNED   0u   /* u in [0,15], w = s*(u - z) */
-#define BP_W4_SYMMETRIC  1u   /* fixed z = 8 (zero pointer optional) */
+#define BP_W4_SYMMETRIC  1u   /* fixed z = 8 (zeros ignored, must still be supplied) */
 #define BP_W4_SIGNED_TC  2u   /* signed two's-complement nibbles q in [-8,7] */
-#define BP_W4_META_ROW   4u   /* scales/zeros are row-major [N,K/G]; default is transposed [K/G,N] */
+#define BP_W4_META_ROW   4u   /* scales/zeros row-major [N,K/32] -> GEMV path;
+                                 default transposed [K/32,N] -> GEMM path */
+
+uint64_t bloodplugs_set_w4a16_enabled(uint64_t v);   /* default 0; returns old value */
 
 /* Host-buffer API: copies in -> launch -> sync -> copy out */
 int32_t bloodplugs_gemm_w4a16(
     const blood_f16 *a, size_t a_len,              /* [M,K] fp16 */
     const uint8_t   *w, size_t w_len,              /* [N,K/2] canonical pair-interleaved */
-    const blood_f16 *scales, size_t scales_len,    /* [K/G,N] transposed fp16 */
-    const blood_f16 *zeros, size_t zeros_len,      /* [K/G,N] transposed fp16; NULL for SYMMETRIC */
+    const blood_f16 *scales, size_t scales_len,    /* metadata in the layout selected by flags bit 2 */
+    const blood_f16 *zeros, size_t zeros_len,      /* same layout/length as scales (required) */
     float *c, size_t c_len,                        /* [M,N] fp32 */
     uint64_t m, uint64_t n, uint64_t k,
-    uint32_t group_size, uint32_t flags);
+    uint64_t group_size, uint64_t flags);
 
 int32_t bloodplugs_gemm_w4a16_ex(/* same + uint64_t group_m */);
 
 /* Device-resident API */
 int32_t bloodplugs_dev_gemm_w4a16(
     uint64_t a, uint64_t w, uint64_t scales, uint64_t zeros, uint64_t c,
-    uint64_t m, uint64_t n, uint64_t k,
-    uint32_t group_size, uint32_t flags);
+    uint64_t m, uint64_t n, uint64_t k, uint64_t group_size, uint64_t flags);
 int32_t bloodplugs_dev_gemm_w4a16_ex(/* same + uint64_t group_m */);
 ```
 
-Validation:
-- `flags` must be one of the three; `group_size ∈ {32,64,128}`; `k % 32 == 0` and `k % group_size == 0`; `k >= 32`.
-- Byte lengths must equal exact required sizes (`a_len = m*k*2`, `w_len = n*k/2`, `scales_len = n*k/G*2`, `zeros_len = n*k/G*2` unless symmetric).
-- Alignment: `a`, `w` rows 16-byte aligned (i.e., `k*2 % 16 == 0` and `(k/2) % 16 == 0` both follow from `k % 32 == 0`), `scales`/`zeros` 4-byte aligned, `c` 4-byte aligned.
-- `bloodplugs_matrix_unit_*` later gains mode values `4=W4A16_GS32`, `5=W4A16_GS64`, `6=W4A16_GS128` (flags stored in `u.flags`); do not change existing modes.
-- Dispatch gating (after benchmarks): GEMM for M ≥ threshold (expected 32–64); GEMV otherwise; `bloodplugs_set_gemv_max` applies; default falls back to f16 only if explicitly requested or on unsupported formats/alignment.
+Validation and dispatch as implemented:
+- Feature flag: all W4A16 entry points return `ERR_ARGS (-1)` until `bloodplugs_set_w4a16_enabled(1)`; disabled by default.
+- `flags` in 0..7, mode `(flags & 3) != 3`; `group_size == 32` (only G=32 kernels exist); `k >= 32` and `k % 32 == 0`.
+- Lengths: `a_len = m*k` f16 elements, `w_len = n*(k/2)` bytes, `scales_len = zeros_len = n*(k/32)` f16 elements, `c_len = m*n` f32 elements (`ERR_LENGTH -2` otherwise).
+- Device pointers: non-null; `A`, `W` 16-byte aligned; `scales`/`zeros` 2-byte aligned; `C` 4-byte aligned.
+- Layout-aware deterministic dispatch: `flags & BP_W4_META_ROW` (row-major metadata) → **GEMV path** (`gemv_nt_w4a16_kernel`), requires `1 <= M <= 8` and `gemv_mt(M) * ceil((K/2)/512)*512 * 4 <= 65536`; otherwise returns `ERR_ARGS`. Transposed metadata (flag clear) → **GEMM path** (`gemm_nt_w4a16_kernel`, 64×64 tile, ragged M/N, any M≥1). M=1,2,4 are the validated decode winners; M=8+ should use transposed metadata/GEMM (the measured faster path).
+- Host API always requires non-null `zeros` of full length even for symmetric mode (contents ignored); this avoids nullable-slice FFI traps.
+- `bloodplugs_matrix_unit_*` W4A16 modes are not yet added; existing modes unchanged.
 
 ---
 
@@ -604,3 +608,17 @@ Implemented in `kernels/w4a16.hip` (`gemv_nt_w4a16_kernel`), tested by `tests/w4
 - **Batched GEMV M=4 ties f16 GEMV (1.02x); M=8 loses to GEMM:** at 64 KiB dynamic LDS the MT=8 GEMV drops occupancy and runs at 0.4488 ms, while the existing 64x64 W4A16 GEMM runs at 0.2283 ms (1.42x faster than f16 GEMV, 2.0x faster than W4 GEMV). The decode crossover is therefore M<=4 GEMV, M>=8 GEMM in the current implementation; a smaller-LDS/chunked-K GEMV or dedicated small-M tile (Mode C) is the next optimization if M=8 decode needs to improve further.
 - **M=16/32/64 are padded by the 64x64 GEMM** (only 1.11x over f16 GEMM; 2.43-9.41 TFLOPS); a dedicated small-M tile (e.g. 16x64/32x64) is still needed for Mode C.
 - **No production changes:** c8 INT4 and all existing production dispatch are unchanged; W4A16 remains isolated behind `tools/build_w4a16.ps1` until integration Phase 4.
+
+---
+
+## 15. Phase 4 implementation record: C ABI integration and layout-aware dispatch
+
+Implemented after the revised architecture review ([`SCMU-REVISED-ARCHITECTURE.md`](SCMU-REVISED-ARCHITECTURE.md)):
+
+- **Separate on-demand module:** `tools/build_w4a16.ps1` now also emits `src/w4a16_blob.blood` (`HSACO_W4A16_GFX1031`, 53,904 B, kernels `gemm_nt_w4a16_kernel` and `gemv_nt_w4a16_kernel`). The production `src/kernel_blob.blood` (12 kernels incl. c8) is byte-for-byte untouched.
+- **Bridge:** `src/hip_bridge.c` gains `bp_bridge_load_w4a16` (loads the second module on demand and resolves the two kernels), kernel ids 12/13 in `bp_bridge_launch`, and a default-off `bp_bridge_set/get_w4a16_enabled` feature flag. `src/bridge.blood` declares the new bridge functions.
+- **Blood C ABI (`src/lib.blood`):** exports `bloodplugs_set_w4a16_enabled`, host-buffer `bloodplugs_gemm_w4a16[_ex]`, device-resident `bloodplugs_dev_gemm_w4a16[_ex]`; validation, alignment checks, host allocations/copies, layout-aware dispatch, and `last_kernel_ms` support through the existing event timing. Added native Blood test `w4a16 validation checks layout, group size and lengths` (including a GPU 1x1x32 GEMV check) — `blood test` now 9/9 PASS.
+- **Plugin-level tests:** `tests/test_w4a16_dll.py` ([`docs/test-w4a16-dll-output.txt`](test-w4a16-dll-output.txt)) verifies disabled-by-default gating, invalid group/k/flags/GEMV-M rejection, host + device exactness on 7 host cases (modes 0/1/2, row-major GEMV M=1/2/4/8 with ragged N, transposed GEMM M=16/33 with ragged M/N and `group_m=2`) and device misalignment rejection. All PASS.
+- **Regression checks:** `blood check` ok, `blood test` 9/9, `tests/test_dll.py` PASS (all existing correctness cases incl. six ragged INT4 cases), `tests/i4_canonical_bench.py` exact on all shapes (43.47 / 71.52 / 83.96 / 84.18 / 41.18 TOPS on 1024³–128×4096² in the verification run). The production blob and c8 kernel were not modified.
+
+**Dispatch decision implemented:** row-major metadata (`BP_W4_META_ROW`) selects GEMV for validated M=1..8 decode paths (M=1,2,4 measured winners; M=8 supported but GEMM is the preferred path), with LDS-fit validation; transposed metadata selects the 64×64 GEMM for any M including M=8 and prefill. Callers retain/choose the physical layout explicitly at weight-preparation time per the revised architecture; no per-invocation metadata transposition occurs.

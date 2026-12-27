@@ -346,6 +346,27 @@ bloodplugs_dev_read(c_out, (size_t)m * n * 4, dc);
 bloodplugs_dev_free(da); bloodplugs_dev_free(db); bloodplugs_dev_free(dc);
 ```
 
+### W4A16 API (opt-in feature flag, separate kernel module)
+
+```c
+uint64_t bloodplugs_set_w4a16_enabled(uint64_t v);   /* default 0; returns previous */
+
+int32_t bloodplugs_gemm_w4a16(
+    const blood_f16 *a, size_t a_len, const uint8_t *w, size_t w_len,
+    const blood_f16 *scales, size_t scales_len,
+    const blood_f16 *zeros, size_t zeros_len,
+    float *c, size_t c_len, uint64_t m, uint64_t n, uint64_t k,
+    uint64_t group_size, uint64_t flags);
+int32_t bloodplugs_gemm_w4a16_ex(/* same + uint64_t group_m */);
+
+int32_t bloodplugs_dev_gemm_w4a16(
+    uint64_t a, uint64_t w, uint64_t scales, uint64_t zeros, uint64_t c,
+    uint64_t m, uint64_t n, uint64_t k, uint64_t group_size, uint64_t flags);
+int32_t bloodplugs_dev_gemm_w4a16_ex(/* same + uint64_t group_m */);
+```
+
+`flags`: bits 0–1 mode (0 unsigned, 1 symmetric z=8, 2 signed two's-complement), bit 2 metadata layout (0 transposed `[K/32,N]` → GEMM path; 1 row-major `[N,K/32]` → GEMV path, `1 ≤ M ≤ 8` and LDS fit). `group_size` must be 32; `K % 32 == 0`. Full rules in [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) §6.
+
 ### SCMU device fragments
 
 ```c
@@ -597,6 +618,20 @@ Measured (9 bursts × 20 launches, HIP events, same-run production f16 baselines
 
 Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer weight bytes (445 GB/s packed on 1×11008×4096 exceeds the 384 GB/s DRAM ceiling because weights fit Infinity Cache); M=4 is a tie; M=8 GEMV hits the 64 KiB LDS occupancy cliff and loses to the existing 64×64 W4A16 GEMM (which is 1.42× faster than f16 GEMV). Current decode crossover: **M≤4 GEMV, M≥8 GEMM**. M=16/32/64 currently use the padded 64×64 GEMM (1.10–1.11× f16); a dedicated small-M tile is the next Mode C optimization.
 
+### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
+
+The W4A16 execution family is now callable through the plugin C ABI while the production INT4 c8 kernel and its embedded blob (`src/kernel_blob.blood`) remain unchanged:
+
+- **Feature flag:** W4A16 is disabled by default; `bloodplugs_set_w4a16_enabled(1)` opts in and returns the previous value.
+- **Separate on-demand module:** `tools/build_w4a16.ps1` emits `src/w4a16_blob.blood` (53,904 B, `gemm_nt_w4a16_kernel` + `gemv_nt_w4a16_kernel`); `hip_bridge.c` loads it on the first W4A16 call (bridge kernel ids 12/13).
+- **C ABI:**
+  - Host-buffer: `bloodplugs_gemm_w4a16(a, w, scales, zeros, c, m, n, k, group_size, flags)` and `_ex` (+ `group_m`).
+  - Device-resident: `bloodplugs_dev_gemm_w4a16(a, w, scales, zeros, c, m, n, k, group_size, flags)` and `_ex`.
+  - Flags: bits 0–1 mode (`0` unsigned, `1` symmetric z=8, `2` signed two's-complement); bit 2 metadata layout (`0` transposed `[K/32,N]` → GEMM path, `1` row-major `[N,K/32]` → GEMV path for `1 ≤ M ≤ 8` with LDS-fit check).
+  - `group_size` must be 32; `K % 32 == 0`, `K ≥ 32`; device pointers aligned (A/W 16 B, metadata 2 B, C 4 B).
+- **Validation:** `tests/test_w4a16_dll.py` — host + device exactness across modes/layouts/ragged shapes, default-off gating, error rejection, misalignment rejection, `last_kernel_ms`; raw log [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt). `blood test` is now 9/9; existing `tests/test_dll.py` and canonical INT4 benchmark remain PASS/exact.
+- **Architecture review:** [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) records the revised four-layer SCMU architecture (numerical contract → physical layout → execution strategy → kernel selection) and the next steps (M=8 LDS experiments, small-M GEMM tiles, kernel registry/planner, transformer benchmarks).
+
 ---
 
 ## Repository layout
@@ -608,7 +643,8 @@ Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer
 | `src/scmu.blood` | `MatrixUnit` SCMU struct + `matrix_unit_*` C ABI + scheduler hint |
 | `src/bridge.blood` | `extern service Bridge` declarations |
 | `src/hip_bridge.c` | Runtime-loaded HIP bridge (alloc/copy/load/launch/events/errors), kernel ids 0–11 |
-| `src/kernel_blob.blood` | Generated embedded gfx1031 HSA code object (223,632 B, 12 kernels) |
+| `src/kernel_blob.blood` | Generated embedded gfx1031 HSA code object (223,632 B, 12 production kernels; unchanged by W4A16) |
+| `src/w4a16_blob.blood` | Generated separate W4A16 module (53,904 B, 2 kernels; loaded on demand behind the opt-in flag) |
 | `kernels/gemm.hip` | Production kernels: f16/i16/i8/i4 64×64, i4 coop1, 4 decode GEMV kernels, i4 8×8/8×4 fallbacks, **production i4 c8 cluster** |
 | `kernels/i4_variants.hip` | Isolated INT4 experiments: generic control, stride64, 8x4, 4x1, 1x4, 8x8 |
 | `kernels/i4_w64.hip` | Isolated wave64 INT4 variant (`-mwavefrontsize64`) |
@@ -622,13 +658,14 @@ Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer
 | `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (**DO NOT RUN** on gfx1031: faults/hangs) |
 | `tools/build_kernels.ps1` | Production kernel compile + assembly report + blob generation (no experiments) |
 | `tools/build_i4_experiments.ps1` | Isolated INT4 experiment builds (not embedded) |
-| `tools/build_w4a16.ps1` | Isolated W4A16 kernel build (not embedded) |
+| `tools/build_w4a16.ps1` | W4A16 kernel build: `build/w4a16_gfx1031.hsaco` + separate `src/w4a16_blob.blood` module (production INT4 blob untouched) |
 | `tools/bench_kernels.py` | Standalone hsaco harness used during kernel development |
 | `tests/test_dll.py` | Correctness + benchmark suite through `bloodplugs.dll` |
 | `tests/scmu_experiment.py` | SCMU API validation + one-vs-multi accumulator group experiment |
 | `tests/i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate) |
 | `tests/w4a16_ref.py`, `tests/w4a16_probe.py` | W4A16 reference packer/dequant + Phase 1 exactness/round-robin probe vs f16 |
 | `tests/w4a16_gemv_probe.py` | W4A16 decode/batched GEMV exactness + experiment matrix vs f16 GEMV/GEMM |
+| `tests/test_w4a16_dll.py` | Plugin-level W4A16 C ABI tests (feature flag, validation, host/device, both layouts, all modes) |
 | `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
 | `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
@@ -649,3 +686,5 @@ Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer
 - [`docs/i4-v4-probe-output.txt`](docs/i4-v4-probe-output.txt), [`docs/i4-v5-splitk-probe-output.txt`](docs/i4-v5-splitk-probe-output.txt), [`docs/i4-v5-splitk-sweep-output.txt`](docs/i4-v5-splitk-sweep-output.txt), [`docs/i4-v6-supercluster-probe-output.txt`](docs/i4-v6-supercluster-probe-output.txt), [`docs/i4-v7-streamk-probe-output.txt`](docs/i4-v7-streamk-probe-output.txt) — v4–v7 experiment logs.
 - [`docs/w4a16-probe-output.txt`](docs/w4a16-probe-output.txt) — W4A16 Phase 1 exactness and benchmark log.
 - [`docs/w4a16-gemv-probe-output.txt`](docs/w4a16-gemv-probe-output.txt) — W4A16 Phase 3 decode/batched GEMV exactness and benchmark log.
+- [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt) — W4A16 C ABI integration test log.
+- [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) — revised SCMU architecture review and W4A16 roadmap (layout as a first-class planning dimension).

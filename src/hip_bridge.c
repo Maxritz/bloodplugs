@@ -61,6 +61,9 @@ static char g_msg[512] = "ok";
 static int g_last_code = 0;
 
 static hipModule_t g_module = NULL;
+static hipModule_t g_w4_module = NULL;
+static hipFunction_t g_fn_w4_gemm = NULL;
+static hipFunction_t g_fn_w4_gemv = NULL;
 static hipFunction_t g_fn_f16 = NULL;
 static hipFunction_t g_fn_i8 = NULL;
 static hipFunction_t g_fn_i4 = NULL;
@@ -252,6 +255,12 @@ uint64_t g_gemv_max = 9;
 void bp_bridge_set_gemv_max(uint64_t v) { g_gemv_max = v; }
 uint64_t bp_bridge_get_gemv_max(void) { return g_gemv_max; }
 
+// W4A16 C ABI opt-in feature flag: default disabled so existing FP16/INT
+// callers and the production INT4 kernel blob are unaffected until enabled.
+uint64_t g_w4a16_enabled = 0;
+void bp_bridge_set_w4a16_enabled(uint64_t v) { g_w4a16_enabled = v ? 1u : 0u; }
+uint64_t bp_bridge_get_w4a16_enabled(void) { return g_w4a16_enabled; }
+
 int32_t bp_bridge_load(const void* image) {
     if (!g_ready) { set_error(-110, "bridge not initialized"); return -110; }
     if (!image) { set_error(-113, "null kernel image"); return -113; }
@@ -287,6 +296,21 @@ int32_t bp_bridge_load(const void* image) {
     return 0;
 }
 
+// W4A16 lives in a separate code object (src/w4a16_blob.blood), loaded on demand
+// by the first W4A16 call. The production INT4/FP16 kernel module is untouched.
+int32_t bp_bridge_load_w4a16(const void* image) {
+    if (!g_ready) { set_error(-110, "bridge not initialized"); return -110; }
+    if (!image) { set_error(-113, "null kernel image"); return -113; }
+    if (g_w4_module && g_fn_w4_gemm && g_fn_w4_gemv) return 0;
+    hipError_t rc = p_hipModuleLoadData(&g_w4_module, image);
+    if (rc != 0) { set_hip_error("hipModuleLoadData(w4a16)", rc); return (int32_t)rc; }
+    rc = p_hipModuleGetFunction(&g_fn_w4_gemm, g_w4_module, "gemm_nt_w4a16_kernel");
+    if (rc != 0) { set_hip_error("hipModuleGetFunction(gemm_nt_w4a16_kernel)", rc); return (int32_t)rc; }
+    rc = p_hipModuleGetFunction(&g_fn_w4_gemv, g_w4_module, "gemv_nt_w4a16_kernel");
+    if (rc != 0) { set_hip_error("hipModuleGetFunction(gemv_nt_w4a16_kernel)", rc); return (int32_t)rc; }
+    return 0;
+}
+
 // kernel: 0 = fp16 dot2, 1 = int8 dot4, 2 = int4 dot8, 3 = int16 dot2, 4 = int4 coop1.
 // Every kernel argument is an 8-byte slot (pointers and uint64 dimensions);
 // the bridge turns the flat u64 array into the void** kernelParams HIP wants.
@@ -308,6 +332,8 @@ int32_t bp_bridge_launch(uint32_t kernel, uint32_t gx, uint32_t gy, uint32_t gz,
         case 9: fn = g_fn_i4_8x8; break;
         case 10: fn = g_fn_i4_8x4; break;
         case 11: fn = g_fn_i4_c8; break;
+        case 12: fn = g_fn_w4_gemm; break;
+        case 13: fn = g_fn_w4_gemv; break;
         default: break;
     }
     if (!fn) { set_error(-114, "kernel not loaded"); return -114; }
