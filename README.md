@@ -394,6 +394,16 @@ uint64_t bloodplugs_profile_samples_copy(uint64_t index, double *out, size_t out
 
 `bloodplugs_PerformanceProfile` (152 B, `@repr(C)`) stores shape, median/variance/range, TFLOPS / packed GB/s / tokens/s, kernel id, arithmetic/execution/quant/meta-layout/flags, static+dynamic LDS/VGPR/spills/workgroup/occupancy, correctness checks, sample count, distribution and passed/deterministic flags. The embedded data is generated from [`profiles/gfx1031-w4a16.json`](profiles/gfx1031-w4a16.json) (66 measured W4A16 records from the Phase-1/Phase-3/chunk/small-M logs) into `src/profile_store.blood` by `tools/build_profile_store.py`; capabilities stay in `src/registry.blood`. All profile queries are pure metadata (no `bloodplugs_init`). Format and C ABI details: [`docs/PERFORMANCE-PROFILE.md`](docs/PERFORMANCE-PROFILE.md) §4.
 
+### SCMU W4A16 planner (pure metadata, no GPU init)
+
+```c
+int32_t bloodplugs_plan_w4a16(uint64_t m, uint64_t n, uint64_t k,
+                              uint64_t group_size, uint64_t flags,
+                              uint64_t policy, bloodplugs_W4a16Plan *out);
+```
+
+`bloodplugs_W4a16Plan` (96 B, `@repr(C)`) returns the chosen kernel id, flags, execution, quant mode, metadata layout, status, `embedded` flag, `profile_index`, `match_kind`, predicted/variance ms, candidate counts and policy. Policies: `PLAN_POLICY_EMBEDDED_ONLY=0` mirrors the current production selector and only fills predictions from exact profiles; `PLAN_POLICY_ALLOW_EXPERIMENTAL=1` ranks exact measured profiles across all W4A16 registry entries (including isolated chunk/small-M candidates, returned with `embedded=0`) and falls back to the production policy when no exact profile exists. It never extrapolates shapes, never converts metadata, and does not change production dispatch. Full rules/results/limits: [`docs/SCMU-PLANNER.md`](docs/SCMU-PLANNER.md).
+
 ### SCMU device fragments
 
 ```c
@@ -426,7 +436,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_kernels.ps1
 #     i4_variants, i4_w64, i4_v2, i4_v3, i4_v4, i4_v5, i4_v5_ssa, i4_v6, i4_v7
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_i4_experiments.ps1
 
-# 2. Blood checks + native tests (13 tests, 4 run on the GPU)
+# 2. Blood checks + native tests (15 tests, 4 run on the GPU)
 blood check
 blood test
 
@@ -441,6 +451,7 @@ python tests\i4_canonical_bench.py
 # 5. W4A16 C ABI + registry/profile checks (registry profile checks need no GPU)
 python tests\test_w4a16_dll.py
 python tests\test_registry_profile.py
+python tests\test_planner_dll.py
 python tools\validate_profile.py docs\performance-profile.example.json
 python tools\validate_profile.py profiles\gfx1031-w4a16.json
 python tools\build_profile_store.py --check profiles\gfx1031-w4a16.json
@@ -466,7 +477,7 @@ C:\Rocm10\lib\llvm\bin\clang.exe --offload-arch=gfx1031 --cuda-device-only -O3 ^
 
 | Command | What it covers |
 |---|---|
-| `blood test` | 13 native Blood tests (4 run on the GPU; registry/profile tests are pure metadata) |
+| `blood test` | 15 native Blood tests (4 run on the GPU; registry/profile/planner tests are pure metadata) |
 | `python tests\test_dll.py` | End-to-end validation, correctness across precisions and ragged shapes (including six plugin-level ragged INT4 cases), device API, benchmarks, swizzle sweep |
 | `python tests\scmu_experiment.py` | SCMU MatrixUnit API validation + one-vs-multi accumulator-group experiment |
 | `python tests\i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate raises on mismatch) |
@@ -480,6 +491,7 @@ C:\Rocm10\lib\llvm\bin\clang.exe --offload-arch=gfx1031 --cuda-device-only -O3 ^
 | `python tests\i4_v7_streamk_probe.py` | Persistent Stream-K exactness + timing vs c8 and split-3 |
 | `python tests\test_w4a16_dll.py` | W4A16 C ABI opt-in flag, validation, host/device exactness, layouts/modes, M=8 boundary |
 | `python tests\test_registry_profile.py` | Kernel capability registry C ABI, resources vs asm, occupancy, capability predicates, profile schema/validator cases, 66-record embedded profile store vs JSON, generator `--check` |
+| `python tests\test_planner_dll.py` | W4A16 planner C ABI: policies, layout/mode/shape decisions, fallback, invalid args, all 66 profiles vs planner, production selector unchanged |
 | `python tools\build_profile_store.py` | Validate profiles JSON and regenerate `src/profile_store.blood` (`--check` verifies freshness) |
 | `python tools\validate_profile.py <file>` | Validate a performance-profile JSON against the schema and DLL registry |
 
@@ -487,7 +499,7 @@ Correctness verified in [`docs/test-dll-output.txt`](docs/test-dll-output.txt): 
 - fallback path: 130×130×384, 129×257×512, 131×129×256
 - c8 path: 130×2048×384, 129×2065×512, 131×2051×256
 
-All 13 native Blood tests pass (`blood test`), and `test_dll.py` / `scmu_experiment.py` pass.
+All 15 native Blood tests pass (`blood test`), and `test_dll.py` / `scmu_experiment.py` pass.
 
 ---
 
@@ -691,8 +703,30 @@ Row-major metadata is 10–35% slower than transposed for GEMM (opposite of GEMV
 - **Occupancy correction:** the small-M probe had reported 8 waves/SIMD for the 1-wave 16×64 and 2-wave 32×64 kernels using a blocks-only formula. The registry uses the SHERLOCK waves-per-SIMD formula and records **2** and **4** waves/SIMD respectively (grid-limited at 0.8–1.6 waves/SIMD at M≤16, N=4096). Measured latencies are unchanged; `tests/w4a16_smallm_probe.py`, README and `docs/W4A16-SPEC.md` §18.1 are corrected.
 - **Performance-profile format (`docs/performance-profile.schema.json`, Draft 2020-12):** separate external JSON records for device/toolchain, kernel build SHA-256, shape/layout/quant mode, warm-up/timing method, median+distribution (raw samples or legacy summary-only with variance), throughput, resources, correctness and provenance. Seed example with 3 real W4A16 log measurements: [`docs/performance-profile.example.json`](docs/performance-profile.example.json). Format rules: [`docs/PERFORMANCE-PROFILE.md`](docs/PERFORMANCE-PROFILE.md).
 - **Validator (`tools/validate_profile.py`):** JSON Schema + live DLL registry cross-check (kernel id/name, arithmetic/execution, layout/flags, `registry_supports`, resources/occupancy/dynamic LDS, throughput arithmetic incl. `m*1000/median` tokens/s, timing/sample consistency, kernel build hash when `build/` is present).
-- **Populated W4A16 profile set + embedded store (task 5):** [`profiles/gfx1031-w4a16.json`](profiles/gfx1031-w4a16.json) holds **66 curated, unique (kernel, shape, flags) measurements**: W4A16 GEMM large shapes (20 incl. small-M control/mode comparisons), W4A16 GEMV row-major decode (7), chunk256/512/1024/2048 (15 row + 3 transposed), and 16×64/32×64 small-M variants (24). `tools/build_profile_store.py` validates the JSON against schema+DLL and emits `src/profile_store.blood`; `src/profiles.blood` exposes `bloodplugs_profile_count/get/id/samples_copy` (152 B `@repr(C)` profile record, pure metadata, no GPU init). All fields of all 66 C ABI records match the JSON in tests. Details: [`docs/PERFORMANCE-PROFILE.md`](docs/PERFORMANCE-PROFILE.md) §4.
-- **Tests:** `tests/test_registry_profile.py` — PASS (20 registry entries, resources vs asm, 28 predicate cases, 20 profile rejection cases, raw-sample checks, 66-record embedded store vs JSON, generator `--check`); raw log [`docs/registry-profile-test-output.txt`](docs/registry-profile-test-output.txt). `blood test` is now 13/13. No production launch path or embedded blob changed.
+- **Populated W4A16 profile set + embedded store (task 5):** [`profiles/gfx1031-w4a16.json`](profiles/gfx1031-w4a16.json) holds **66 curated, unique (kernel, shape, flags) measurements**: W4A16 GEMM 20 (Phase-1 large shapes, M=8 chunk round-robin, small-M 64×64 control and modes 0/2 comparison), W4A16 GEMV 7, chunk kernels 15 (12 row-major + 3 chunk1024 transposed), and 16×64/32×64 small-M variants 24. `tools/build_profile_store.py` validates the JSON against schema+DLL and emits `src/profile_store.blood`; `src/profiles.blood` exposes `bloodplugs_profile_count/get/id/samples_copy` (152 B `@repr(C)` profile record, pure metadata, no GPU init). All fields of all 66 C ABI records match the JSON in tests. Details: [`docs/PERFORMANCE-PROFILE.md`](docs/PERFORMANCE-PROFILE.md) §4.
+- **Tests:** `tests/test_registry_profile.py` — PASS (20 registry entries, resources vs asm, 28 predicate cases, 20 profile rejection cases, raw-sample checks, 66-record embedded store vs JSON, generator `--check`); raw log [`docs/registry-profile-test-output.txt`](docs/registry-profile-test-output.txt).
+
+### Shape/layout/mode-aware W4A16 planner (roadmap task 6)
+
+`src/planner.blood` adds the pure metadata planner `bloodplugs_plan_w4a16`. Capability filters valid kernels; exact measured profiles rank eligible candidates by median latency; the existing production W4A16 policy is the conservative fallback when no exact profile exists; metadata is never converted or guessed. Representative decisions (mode 1; `flags=5` row-major, `flags=1` transposed; full log [`docs/planner-test-output.txt`](docs/planner-test-output.txt), rules [`docs/SCMU-PLANNER.md`](docs/SCMU-PLANNER.md)):
+
+| Shape M×N×K | flags | Policy | Selected | embedded | Match | predicted_ms |
+|---|---:|---|---|---:|---|---:|
+| 1×4096×4096 | 5 | embedded-only | 13 GEMV | 1 | exact | 0.0358 |
+| 8×4096×4096 | 1 | embedded-only | 12 64×64 GEMM | 1 | exact | 0.2212 |
+| 8×4096×4096 | 5 | embedded-only | rejected `-1` (row-major M≥5, unchanged policy) | — | — | — |
+| 8×4096×4096 | 5 | allow-experimental | **14 chunk256** | 0 | exact | **0.0949** |
+| 8×4096×4096 | 1 | allow-experimental | **16 chunk1024 (transposed)** | 0 | exact | 0.1226 (only transposed chunk measured) |
+| 8×11008×4096 | 5 | allow-experimental | 14 chunk256 | 0 | exact | 0.1891 |
+| 8×4096×11008 | 5 | allow-experimental | 14 chunk256 | 0 | exact | 0.2292 |
+| 16×4096×4096 | 1 | allow-experimental | 18 16×64 | 0 | exact | 0.1679 |
+| 32×4096×4096 | 1 | allow-experimental | 19 32×64 | 0 | exact | 0.1869 |
+| 64×4096×4096 | 1 | allow-experimental | 12 64×64 control | 1 | exact | 0.2278 |
+| 16×4096×4096 | 2 | allow-experimental | 19 32×64 (measured mode 2) | 0 | exact | 0.1849 |
+| 8×512×4096 | 1 | allow-experimental | 12 GEMM (no exact profile) | 1 | fallback | 0.0 |
+
+- **Tests:** `tests/test_planner_dll.py` PASS (log [`docs/planner-test-output.txt`](docs/planner-test-output.txt)): 20 embedded-only selector/planner cases, 20 policy decisions, 8 invalid-input cases, all 31 unique (shape, flags) groups across the 66 profiles checked for exact fastest + capability validity, production selector unchanged (M=8 transposed → 12; row-major M≥5 → -1). `blood test` is now 15/15.
+- **Production unchanged:** `launch_w4a16`, `select_w4_kernel`, `src/kernel_blob.blood` and `src/w4a16_blob.blood` are untouched. Planner winners with `embedded=0` are recommendations only; promotion (embedding chunk256/small-M kernels, bridge ids, launcher update) requires separate explicit approval.
 
 ### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
 
@@ -706,8 +740,8 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
   - Flags: bits 0–1 mode (`0` unsigned, `1` symmetric z=8, `2` signed two's-complement); bit 2 metadata layout (`0` transposed `[K/32,N]`, `1` row-major `[N,K/32]`).
   - **Measured dispatch policy:** `M ≤ 4` with 64 KiB LDS fit → GEMV (both metadata layouts supported; row-major faster); `M ≥ 5` including M=8 → GEMM, requiring **transposed** metadata. Row-major metadata at `M ≥ 5` returns `ERR_ARGS` instead of silently running the ~2× slower M=8 GEMV. Pure query: `bloodplugs_w4a16_select_kernel(m,n,k,group_size,flags)` returns `12` (GEMM), `13` (GEMV) or negative.
   - `group_size` must be 32; `K % 32 == 0`, `K ≥ 32`; device pointers aligned (A/W 16 B, metadata 2 B, C 4 B).
-- **Validation:** `tests/test_w4a16_dll.py` — direct kernel-selection assertions (M=1,2,4 → GEMV; M=5,8,16,64 transposed → GEMM; M=8 row-major → rejected; LDS-overflow cases), host + device exactness across modes/layouts/ragged shapes, default-off gating, error/misalignment rejection, `last_kernel_ms`; raw log [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt). `blood test` is now 13/13; existing `tests/test_dll.py` and canonical INT4 benchmark remain PASS/exact.
-- **Architecture review:** [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) records the revised four-layer SCMU architecture (numerical contract → physical layout → execution strategy → kernel selection). M=8 LDS experiments, small-M GEMM tiles and the kernel registry/performance-profile format are now implemented; next are the shape/layout-aware planner and transformer projection validation.
+- **Validation:** `tests/test_w4a16_dll.py` — direct kernel-selection assertions (M=1,2,4 → GEMV; M=5,8,16,64 transposed → GEMM; M=8 row-major → rejected; LDS-overflow cases), host + device exactness across modes/layouts/ragged shapes, default-off gating, error/misalignment rejection, `last_kernel_ms`; raw log [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt). `blood test` is now 15/15; existing `tests/test_dll.py` and canonical INT4 benchmark remain PASS/exact.
+- **Architecture review:** [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) records the revised four-layer SCMU architecture (numerical contract → physical layout → execution strategy → kernel selection). M=8 LDS experiments, small-M GEMM tiles, the kernel registry/performance-profile store and the shape/layout/mode-aware W4A16 planner are now implemented; next is real transformer projection validation and any separately approved promotion of planner winners.
 
 ---
 
@@ -720,6 +754,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `src/registry.blood` | Static SCMU kernel capability registry (20 entries) + pure `registry_*` C ABI metadata queries |
 | `src/profiles.blood` | `PerformanceProfile` record + pure `bloodplugs_profile_*` C ABI queries (separate from capabilities) |
 | `src/profile_store.blood` | Generated embedded measured-profile table (66 W4A16 records from `profiles/gfx1031-w4a16.json`) |
+| `src/planner.blood` | Pure metadata W4A16 planner `bloodplugs_plan_w4a16` (capability + profiles + production-policy fallback; no GPU init) |
 | `profiles/gfx1031-w4a16.json` | Canonical W4A16 measured performance-profile set (schema v1, 66 records, provenance) |
 | `src/scmu.blood` | `MatrixUnit` SCMU struct + `matrix_unit_*` C ABI + scheduler hint |
 | `src/bridge.blood` | `extern service Bridge` declarations |
@@ -756,12 +791,14 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `tests/w4a16_chunk_probe.py` | M=8 K-chunked LDS experiment: exactness, resources/occupancy, round-robin benchmark vs W4 GEMM/GEMV + f16 baselines |
 | `tests/w4a16_smallm_probe.py` | 16×64 / 32×64 / 64×64 small-M GEMM exactness, resources, M sweep and mode/layout comparisons |
 | `tests/test_registry_profile.py` | Registry C ABI/resources/occupancy/predicate tests + profile schema, registry cross-check, negative validator cases, embedded 66-profile store vs JSON and generator freshness |
+| `tests/test_planner_dll.py` | Planner C ABI tests: embedded-only policy, experimental ranking, layout/mode/shape decisions, fallback, invalid args, all-profile fast check, production selector unchanged |
 | `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
 | `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
 | `docs/W4A16-SPEC.md` | W4A16 (weight-only INT4 × FP16) engineering specification and acceptance criteria |
 | `docs/KERNEL-REGISTRY.md` | Capability record schema, C ABI, constants, occupancy convention, capability predicate and 20-entry registry table |
 | `docs/PERFORMANCE-PROFILE.md`, `docs/performance-profile.schema.json`, `docs/performance-profile.example.json` | Measured performance-profile format v1, JSON Schema, validation/lifecycle rules, embedded store C ABI and 3-measurement seed example |
+| `docs/SCMU-PLANNER.md` | W4A16 planner C ABI, policies, selection rules, measured-result table, production-unchanged status and limits |
 | `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
 | `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |
 
@@ -783,4 +820,5 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 - [`docs/w4a16-smallm-probe-output.txt`](docs/w4a16-smallm-probe-output.txt) — small-M GEMM (16×64/32×64/64×64) exactness and benchmark log.
 - [`docs/registry-profile-test-output.txt`](docs/registry-profile-test-output.txt) — kernel registry C ABI, resources-vs-asm, capability predicate, profile validator and embedded 66-profile store test log.
 - [`profiles/gfx1031-w4a16.json`](profiles/gfx1031-w4a16.json) — canonical W4A16 measured performance-profile dataset (66 records; schema v1).
+- [`docs/planner-test-output.txt`](docs/planner-test-output.txt) — W4A16 planner C ABI test log (policies, decisions, all 66 profiles, production selector unchanged).
 - [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) — revised SCMU architecture review and W4A16 roadmap (layout as a first-class planning dimension).

@@ -1,0 +1,287 @@
+/// Shape-, layout- and mode-aware SCMU planner (W4A16).
+///
+/// The planner is a pure host query: it combines the static capability
+/// registry (src/registry.blood) with embedded measured performance profiles
+/// (src/profiles.blood / src/profile_store.blood). Capability decides what is
+/// valid; profiles decide what is fastest when an exact measurement exists;
+/// the existing production policy is the conservative fallback when no exact
+/// profile exists. It never initialises the GPU or launches kernels, and it
+/// does not change production dispatch or the embedded blobs.
+///
+/// Policies:
+///   PLAN_POLICY_EMBEDDED_ONLY (0): select the kernel the current production
+///     W4A16 policy chooses (GEMV M<=4 with LDS fit and both metadata layouts;
+///     GEMM for M>=5 requiring transposed metadata; row-major M>=5 rejected).
+///     An exact measured profile for that kernel fills predicted_ms; otherwise
+///     the result is flagged PLAN_MATCH_POLICY_FALLBACK with predicted_ms 0.0.
+///   PLAN_POLICY_ALLOW_EXPERIMENTAL (1): consider all W4A16 kernels in the
+///     registry, including validated isolated experimental candidates
+///     (ids 14..19, embedded=0). Among exact (m,n,k,flags) profile matches on
+///     kernels whose capability supports the request, select the lowest median
+///     latency (ties: lower variance, then lower kernel id). If no exact match
+///     exists, fall back to the production policy (which may reject row-major
+///     M>=5); never extrapolate from another shape.
+///
+/// The planner never transforms metadata: `flags` describes the caller's
+/// actual weight/metadata layout and only kernels supporting that layout are
+/// candidates. Promotion of experimental winners (for example chunk256 at M=8)
+/// into production dispatch remains a separate, explicitly approved change.
+namespace bloodplugs
+
+pub const PLAN_POLICY_EMBEDDED_ONLY: u64 = 0
+pub const PLAN_POLICY_ALLOW_EXPERIMENTAL: u64 = 1
+
+/// Result of planning: the chosen candidate's profile came from an exact
+/// measured record (predicted_ms > 0, profile_index valid).
+pub const PLAN_MATCH_EXACT_MEASURED: u32 = 0
+/// No exact eligible profile: result is the production-policy kernel and
+/// predicted_ms is 0.0 (unknown; caller may measure or use a baseline).
+pub const PLAN_MATCH_POLICY_FALLBACK: u32 = 1
+
+/// Sentinel profile_index for PLAN_MATCH_POLICY_FALLBACK.
+pub const PLAN_NO_PROFILE: u32 = 0xFFFFFFFF
+
+/// A W4A16 execution plan. C sees this as `bloodplugs_W4a16Plan` (96 bytes,
+/// align 8). `status` and `embedded` describe the chosen kernel's registry
+/// availability: embedded=0 means an isolated validated experimental candidate
+/// that the current plugin cannot launch yet.
+@repr(C)
+pub struct W4a16Plan {
+    pub m: u64
+    pub n: u64
+    pub k: u64
+    pub predicted_ms: f64
+    pub variance_pct: f64
+    pub kernel_id: u32
+    pub kernel_flags: u32
+    pub arithmetic: u32
+    pub execution: u32
+    pub quant_mode: u32
+    pub meta_layout: u32
+    pub status: u32
+    pub embedded: u32
+    pub profile_index: u32
+    pub match_kind: u32
+    pub candidates_considered: u32
+    pub candidates_rejected: u32
+    pub policy: u32
+}
+
+priv fn plan_from_profile(
+        cap: KernelCapability, pf: PerformanceProfile, profile_index: u32,
+        considered: u32, rejected: u32, policy: u32) -> W4a16Plan {
+    W4a16Plan {
+        m: pf.m,
+        n: pf.n,
+        k: pf.k,
+        predicted_ms: pf.median_ms,
+        variance_pct: pf.variance_pct,
+        kernel_id: cap.kernel_id,
+        kernel_flags: pf.flags,
+        arithmetic: cap.arithmetic,
+        execution: cap.execution,
+        quant_mode: pf.quant_mode,
+        meta_layout: pf.meta_layout,
+        status: cap.status,
+        embedded: if (cap.flags & CAP_FLAG_EMBEDDED) != 0u32 { 1u32 } else { 0u32 },
+        profile_index: profile_index,
+        match_kind: PLAN_MATCH_EXACT_MEASURED,
+        candidates_considered: considered,
+        candidates_rejected: rejected,
+        policy: policy,
+    }
+}
+
+priv fn plan_fallback(
+        m: u64, n: u64, k: u64, flags: u64, kernel_id: u32,
+        considered: u32, rejected: u32, policy: u32) -> W4a16Plan {
+    let idx = index_of(kernel_id)
+    let cap = capability_at(idx.to_u64())
+    let mode = (flags & 3u64).to_u32()
+    let meta = if (flags & 4u64) != 0u64 { PROFILE_META_ROW_MAJOR } else { PROFILE_META_TRANSPOSED }
+    W4a16Plan {
+        m: m,
+        n: n,
+        k: k,
+        predicted_ms: 0.0,
+        variance_pct: 0.0,
+        kernel_id: cap.kernel_id,
+        kernel_flags: flags.to_u32(),
+        arithmetic: cap.arithmetic,
+        execution: cap.execution,
+        quant_mode: mode,
+        meta_layout: meta,
+        status: cap.status,
+        embedded: if (cap.flags & CAP_FLAG_EMBEDDED) != 0u32 { 1u32 } else { 0u32 },
+        profile_index: PLAN_NO_PROFILE,
+        match_kind: PLAN_MATCH_POLICY_FALLBACK,
+        candidates_considered: considered,
+        candidates_rejected: rejected,
+        policy: policy,
+    }
+}
+
+/// W4A16 planner. Returns 0 on success (including policy fallback), or a
+/// negative error: ERR_ARGS (-1) for invalid shape/group/flags/policy or a
+/// row-major M>=5 request with no fallback path, ERR_NOT_FOUND (-8) if a
+/// registry entry is unexpectedly missing.
+@export("bloodplugs_plan_w4a16")
+pub fn plan_w4a16(m: u64, n: u64, k: u64, group_size: u64, flags: u64,
+                  policy: u64, mut out: W4a16Plan) -> i32 {
+    plan_w4a16_impl(m, n, k, group_size, flags, policy, mut out)
+}
+
+fn plan_w4a16_impl(m: u64, n: u64, k: u64, group_size: u64, flags: u64,
+                   policy: u64, mut out: W4a16Plan) -> i32 {
+    let v = validate_w4_shape(m, n, k, group_size, flags)
+    if v != 0 { return v }
+    if m == 0u64 || n == 0u64 { return ERR_ARGS }
+    if policy != PLAN_POLICY_EMBEDDED_ONLY && policy != PLAN_POLICY_ALLOW_EXPERIMENTAL {
+        return ERR_ARGS
+    }
+    let pol32 = policy.to_u32()
+
+    if policy == PLAN_POLICY_EMBEDDED_ONLY {
+        let sel = select_w4_kernel(m, n, k, group_size, flags)
+        if sel != W4_PATH_GEMM && sel != W4_PATH_GEMV { return sel }
+        let sel_idx = index_of(sel.to_u32())
+        if sel_idx < 0 { return ERR_NOT_FOUND }
+        let cap = capability_at(sel_idx.to_u64())
+        let best_idx: u32 = PLAN_NO_PROFILE
+        let best_ms: f64 = 0.0
+        let best_var: f64 = 0.0
+        let considered: u32 = 0
+        for i in 0u64..profile_store_count() {
+            let pf = profile_store_at(i)
+            if pf.kernel_id == sel.to_u32() && pf.m == m && pf.n == n && pf.k == k &&
+               pf.flags == flags.to_u32() {
+                considered += 1u32
+                let better = best_idx == PLAN_NO_PROFILE || pf.median_ms < best_ms ||
+                    (pf.median_ms == best_ms && pf.variance_pct < best_var)
+                if better {
+                    best_idx = i.to_u32()
+                    best_ms = pf.median_ms
+                    best_var = pf.variance_pct
+                }
+            }
+        }
+        if best_idx != PLAN_NO_PROFILE {
+            let pf = profile_store_at(best_idx.to_u64())
+            out = plan_from_profile(cap, pf, best_idx, considered, 0u32, pol32)
+            return 0
+        }
+        out = plan_fallback(m, n, k, flags, sel.to_u32(), 0u32, 0u32, pol32)
+        return 0
+    }
+
+    // Experimental candidates allowed: rank exact measured profiles across all
+    // W4A16 registry entries whose capability accepts the request.
+    let best_idx: u32 = PLAN_NO_PROFILE
+    let best_ms: f64 = 0.0
+    let best_var: f64 = 0.0
+    let best_kid: u32 = 0
+    let considered: u32 = 0
+    let rejected: u32 = 0
+    for i in 0u64..profile_store_count() {
+        let pf = profile_store_at(i)
+        if pf.m != m || pf.n != n || pf.k != k || pf.flags != flags.to_u32() { continue }
+        let cidx = index_of(pf.kernel_id)
+        let eligible = false
+        if cidx >= 0 {
+            let cap = capability_at(cidx.to_u64())
+            eligible = cap.arithmetic == ARITH_W4A16 &&
+                registry_supports_impl(pf.kernel_id, m, n, k, flags) == 1
+        }
+        if eligible {
+            considered += 1u32
+            let better = best_idx == PLAN_NO_PROFILE || pf.median_ms < best_ms ||
+                (pf.median_ms == best_ms && (pf.variance_pct < best_var ||
+                    (pf.variance_pct == best_var && pf.kernel_id < best_kid)))
+            if better {
+                best_idx = i.to_u32()
+                best_ms = pf.median_ms
+                best_var = pf.variance_pct
+                best_kid = pf.kernel_id
+            }
+        } else {
+            rejected += 1u32
+        }
+    }
+    if best_idx != PLAN_NO_PROFILE {
+        let pf = profile_store_at(best_idx.to_u64())
+        let cidx = index_of(pf.kernel_id)
+        let cap = capability_at(cidx.to_u64())
+        out = plan_from_profile(cap, pf, best_idx, considered, rejected, pol32)
+        return 0
+    }
+    // No exact measurement: conservative production-policy fallback only.
+    let sel = select_w4_kernel(m, n, k, group_size, flags)
+    if sel != W4_PATH_GEMM && sel != W4_PATH_GEMV { return sel }
+    out = plan_fallback(m, n, k, flags, sel.to_u32(), considered, rejected, pol32)
+    0
+}
+
+// ---------------------------------------------------------------------------
+// Tests (run with `blood test`)
+// ---------------------------------------------------------------------------
+
+priv fn test_plan(m: u64, n: u64, k: u64, flags: u64, policy: u64) -> W4a16Plan {
+    let p: W4a16Plan = W4a16Plan {
+        m: 0, n: 0, k: 0, predicted_ms: 0.0, variance_pct: 0.0,
+        kernel_id: 0, kernel_flags: 0, arithmetic: 0, execution: 0,
+        quant_mode: 0, meta_layout: 0, status: 0, embedded: 0,
+        profile_index: 0, match_kind: 0, candidates_considered: 0,
+        candidates_rejected: 0, policy: 0,
+    }
+    let rc = plan_w4a16_impl(m, n, k, 32, flags, policy, mut p)
+    assert rc == 0
+    p
+}
+
+test "planner embedded-only mirrors production policy and uses exact profiles" {
+    // Decode row-major GEMV, exact measured profile.
+    let p1 = test_plan(1, 4096, 4096, 5, PLAN_POLICY_EMBEDDED_ONLY)
+    assert p1.kernel_id == 13 && p1.embedded == 1 && p1.match_kind == PLAN_MATCH_EXACT_MEASURED
+    assert p1.predicted_ms > 0.035 && p1.predicted_ms < 0.037 && p1.meta_layout == PROFILE_META_ROW_MAJOR
+    // M=8 transposed: production policy is 64x64 GEMM; chunk256 is not eligible.
+    let p8 = test_plan(8, 4096, 4096, 1, PLAN_POLICY_EMBEDDED_ONLY)
+    assert p8.kernel_id == 12 && p8.match_kind == PLAN_MATCH_EXACT_MEASURED
+    assert p8.predicted_ms > 0.22 && p8.predicted_ms < 0.222
+    // Row-major M>=5 is rejected by the production policy even in embedded-only mode.
+    let bad: W4a16Plan = W4a16Plan {
+        m: 0, n: 0, k: 0, predicted_ms: 0.0, variance_pct: 0.0,
+        kernel_id: 0, kernel_flags: 0, arithmetic: 0, execution: 0,
+        quant_mode: 0, meta_layout: 0, status: 0, embedded: 0,
+        profile_index: 0, match_kind: 0, candidates_considered: 0,
+        candidates_rejected: 0, policy: 0,
+    }
+    assert plan_w4a16_impl(8, 4096, 4096, 32, 5, PLAN_POLICY_EMBEDDED_ONLY, mut bad) == ERR_ARGS
+    // No exact profile (M=6 transposed): policy fallback with predicted_ms 0.
+    let pf = test_plan(6, 4096, 4096, 1, PLAN_POLICY_EMBEDDED_ONLY)
+    assert pf.kernel_id == 12 && pf.match_kind == PLAN_MATCH_POLICY_FALLBACK
+    assert pf.predicted_ms == 0.0 && pf.profile_index == PLAN_NO_PROFILE
+}
+
+test "planner with experimental candidates selects measured fastest" {
+    // M=8 row-major: chunk256 0.0949 ms beats small-M and GEMV candidates.
+    let p8r = test_plan(8, 4096, 4096, 5, PLAN_POLICY_ALLOW_EXPERIMENTAL)
+    assert p8r.kernel_id == 14 && p8r.embedded == 0 && p8r.status == STATUS_EXPERIMENTAL
+    assert p8r.match_kind == PLAN_MATCH_EXACT_MEASURED && p8r.meta_layout == PROFILE_META_ROW_MAJOR
+    assert p8r.predicted_ms > 0.094 && p8r.predicted_ms < 0.096
+    // M=8 transposed: only chunk1024 (0.1226) is measured with transposed metadata.
+    let p8t = test_plan(8, 4096, 4096, 1, PLAN_POLICY_ALLOW_EXPERIMENTAL)
+    assert p8t.kernel_id == 16 && p8t.meta_layout == PROFILE_META_TRANSPOSED
+    assert p8t.predicted_ms > 0.12 && p8t.predicted_ms < 0.124
+    // M=16/32/64 transposed prefill: measured small-M winners then 64x64 control.
+    assert test_plan(16, 4096, 4096, 1, PLAN_POLICY_ALLOW_EXPERIMENTAL).kernel_id == 18
+    assert test_plan(32, 4096, 4096, 1, PLAN_POLICY_ALLOW_EXPERIMENTAL).kernel_id == 19
+    let p64 = test_plan(64, 4096, 4096, 1, PLAN_POLICY_ALLOW_EXPERIMENTAL)
+    assert p64.kernel_id == 12 && p64.embedded == 1
+    // Mode-aware: mode 2 at M=16 transposed picks 32x64 (0.1849) over 16x64 (0.2092).
+    let pm2 = test_plan(16, 4096, 4096, 2, PLAN_POLICY_ALLOW_EXPERIMENTAL)
+    assert pm2.kernel_id == 19 && pm2.quant_mode == 2
+    // Unknown shape with no exact profile falls back to production policy.
+    let pf = test_plan(8, 512, 4096, 1, PLAN_POLICY_ALLOW_EXPERIMENTAL)
+    assert pf.kernel_id == 12 && pf.match_kind == PLAN_MATCH_POLICY_FALLBACK
+    assert pf.embedded == 1 && pf.predicted_ms == 0.0
+}

@@ -4,7 +4,7 @@
 **Validator:** [`tools/validate_profile.py`](../tools/validate_profile.py) — `python tools/validate_profile.py <profile.json>`.
 **Canonical W4A16 dataset:** [`profiles/gfx1031-w4a16.json`](../profiles/gfx1031-w4a16.json) (66 measured records, embedded into `bloodplugs.dll` via generated `src/profile_store.blood`).
 **Seed example:** [`docs/performance-profile.example.json`](performance-profile.example.json) (3 real W4A16 log records).
-**Related:** static capability declarations live in [`docs/KERNEL-REGISTRY.md`](KERNEL-REGISTRY.md).
+**Related:** static capability declarations live in [`docs/KERNEL-REGISTRY.md`](KERNEL-REGISTRY.md); the planner consuming both is [`docs/SCMU-PLANNER.md`](SCMU-PLANNER.md).
 
 Performance profiles record **measured** behaviour on a specific device, toolchain and kernel build. They are separate from the capability registry (architecture §9.2):
 

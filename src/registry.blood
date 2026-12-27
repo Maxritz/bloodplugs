@@ -505,6 +505,10 @@ priv fn dynamic_lds_for(cap: KernelCapability, m: u64, k: u64) -> u64 {
 /// low bits of `flags` are the quantisation mode and bit 2 is metadata layout.
 @export("bloodplugs_registry_supports")
 pub fn registry_supports(kernel_id: u32, m: u64, n: u64, k: u64, flags: u64) -> i32 {
+    registry_supports_impl(kernel_id, m, n, k, flags)
+}
+
+fn registry_supports_impl(kernel_id: u32, m: u64, n: u64, k: u64, flags: u64) -> i32 {
     let idx = index_of(kernel_id)
     if idx < 0 { return ERR_NOT_FOUND }
     let cap = capability_at(idx.to_u64())

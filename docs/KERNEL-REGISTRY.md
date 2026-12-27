@@ -2,7 +2,7 @@
 
 **Source of truth:** `src/registry.blood` (C ABI generated into `build/bloodplugs.h`).
 **Tests:** `python tests/test_registry_profile.py` (log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt)).
-**Related:** measured performance is stored separately — see [`docs/PERFORMANCE-PROFILE.md`](PERFORMANCE-PROFILE.md) (66-record W4A16 profile set embedded via `src/profiles.blood` / `src/profile_store.blood`; `bloodplugs_profile_count/get/id/samples_copy` C ABI).
+**Related:** measured performance is stored separately — see [`docs/PERFORMANCE-PROFILE.md`](PERFORMANCE-PROFILE.md) (66-record W4A16 profile set embedded via `src/profiles.blood` / `src/profile_store.blood`; `bloodplugs_profile_count/get/id/samples_copy` C ABI). The planner that consumes both: [`docs/SCMU-PLANNER.md`](SCMU-PLANNER.md).
 
 The registry declares **what a kernel can execute** under its contract. It does not declare what the dispatcher prefers. Capability is pure host metadata: reading it does not call `bloodplugs_init`, load HIP, initialise the GPU, or enable the W4A16 feature flag.
 
