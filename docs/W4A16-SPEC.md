@@ -1,6 +1,6 @@
 # W4A16 Engineering Specification — Weight-only INT4 × FP16 Cooperative Matrix Path
 
-**Status:** Draft specification for implementation (Phase 4 of the SCMU roadmap)
+**Status:** Phase 0 reference packer and Phase 1 baseline GEMM implemented and measured (see §13); decode GEMV and later phases pending
 **Target:** AMD RX 6700 XT / Navi 22 (`gfx1031`), 80 SIMD32 @ 2424 MHz, 96 MiB Infinity Cache, 384 GB/s theoretical DRAM
 **Host stack:** Blood 0.0.25 cdylib, ROCm 10 `amdhip64_7.dll`, Windows
 **Related:** [`README.md`](../README.md), [`SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md), `kernels/gemm.hip`
@@ -100,8 +100,8 @@ A natural-order row-major packer (low nibble = even k) is **not** directly kerne
 |---|---|---|---|
 | `A` (activations) | row-major `[M, K]`, FP16 | 16-byte aligned rows, `K % 32 == 0` | Same as existing f16 GEMM A |
 | `W` packed | row-major `[N, K/2]` bytes, pair-interleaved | 16-byte aligned rows | 0.5 B/weight |
-| `scales` | row-major `[N, K/G]` FP16 | 4-byte aligned | one scale per group |
-| `zeros` | row-major `[N, K/G]` FP16 (int-valued) | 4-byte aligned | omitted for `BP_W4_SYMMETRIC` (z fixed 8) |
+| `scales` | **transposed `[K/G, N]`** FP16 (`scales[g * N + n]`) | 2-byte aligned | one scale per group; coalesced 64-row tile loads in the GEMM staging path (host packer transposes from logical `[N, K/G]`; same byte length) |
+| `zeros` | **transposed `[K/G, N]`** FP16 (int-valued) | 2-byte aligned | omitted/ignored for `BP_W4_SYMMETRIC` (z fixed 8); for `BP_W4_SIGNED_TC` holds offset-binary `z_ob` |
 | `C` | row-major `[M, N]` FP32 (v1) | 4-byte aligned | FP16 output via a later flag; not v1 |
 
 ### 2.5 Weight storage overhead
@@ -121,6 +121,7 @@ For the GEMM kernel (`BK = 32`, `G = 32`):
 - One N row's 32 weights in a K stage belong to exactly one group.
 - Each N-row group has one FP16 scale and one reference offset `-(1024 + z)` FP16, both splatted to the high and low halves for packed ops.
 - Scales/zeros are staged in a tiny double-buffered LDS region (`sS[2][64]`, `sO[2][64]`, 256 B/stage) next to `sA`/`sB`, or loaded into per-thread VGPRs before the stage loop. For G=64/128 a stage spans 2/4 K stages; the group parameters are reloaded only on group boundaries (loop logic must keep the same group across stages).
+- The transposed `[K/G, N]` metadata layout makes the 64-row tile/group access contiguous (128 B per array per tile) and avoids fetching a full cache line per row from a row-major `[N, K/G]` layout. The Phase 1 baseline reads the scale/offset directly from global (transposed) during the stage loader; LDS staging remains an option if profiling shows latency.
 - Recommended: start with G=32 direct mapping, then add G=64/128 as a compile-time/runtime switch only if benchmarked beneficial.
 
 ---
@@ -342,8 +343,8 @@ Names follow existing `bloodplugs_*` conventions. Exact signatures to be finalis
 int32_t bloodplugs_gemm_w4a16(
     const blood_f16 *a, size_t a_len,              /* [M,K] fp16 */
     const uint8_t   *w, size_t w_len,              /* [N,K/2] canonical pair-interleaved */
-    const blood_f16 *scales, size_t scales_len,    /* [N,K/G] fp16 */
-    const blood_f16 *zeros, size_t zeros_len,      /* [N,K/G] fp16 int-valued; NULL for SYMMETRIC */
+    const blood_f16 *scales, size_t scales_len,    /* [K/G,N] transposed fp16 */
+    const blood_f16 *zeros, size_t zeros_len,      /* [K/G,N] transposed fp16; NULL for SYMMETRIC */
     float *c, size_t c_len,                        /* [M,N] fp32 */
     uint64_t m, uint64_t n, uint64_t k,
     uint32_t group_size, uint32_t flags);
@@ -523,3 +524,35 @@ Weights-traffic metric for GEMM: report both weight bytes (packed + metadata) an
 - RDNA2 ISA reference (local): `C:\Users\rr\Desktop\rdna2-shader-instruction-set-architecture.txt` — VOP3P `V_DOT2_F32_F16` / `V_PK_FMA_F16` / `V_PK_ADD_F16` / `V_PK_MUL_F16`, `V_LOP3_B32`, `V_LSHREV_B32`.
 - Related measurement logs: `docs/test-dll-output.txt`, `docs/i4-canonical-bench-output.txt`, `docs/i4-v5-splitk-probe-output.txt`, `docs/i4-v7-streamk-probe-output.txt`.
 - External context: leapdragon/vllm-rdna2-recipe (`PROFILE-NAVI21.md`), rdna2-v620-architecture-guide, weight-only quantisation (GPTQ/AWQ) format conventions.
+
+---
+
+## 13. Phase 0 and Phase 1 implementation record (baseline)
+
+Implemented in this repository:
+
+- `tests/w4a16_ref.py` — canonical pair-interleaved pack/unpack, transposed metadata helper, FP16-dequant and FP32-dequant references, mode definitions and self-tests (`python tests/w4a16_ref.py` prints `w4a16_ref self-test: OK`).
+- `kernels/w4a16.hip` — `gemm_nt_w4a16_kernel` baseline: 64×64 tile, 128 threads (4 waves), BK=32, G=32, double-buffered LDS stride 68 (17,408 B), 1 barrier/stage, fused dequant in the B staging registers with 3 modes (unsigned / symmetric / signed-TC XOR), guarded ragged M/N loads/stores, no atomics/GDS/GWS. Isolated from the production blob.
+- `tools/build_w4a16.ps1` — compiles the isolated kernel to `build/w4a16_gfx1031.hsaco` + `.s` (not embedded).
+- `tests/w4a16_probe.py` — exactness first (3 modes × 7 shapes incl. ragged 65×33×32, 130×257×96, 33×65×32; determinism; power-of-two exact-scale checks), then 9-burst round-robin HIP-event benchmark against frozen `gemm_nt_f16_kernel` with pre-dequantised FP16 weights in the same run. Log: `docs/w4a16-probe-output.txt`.
+
+**Resources (from `build/w4a16_gfx1031.s`, 3 mode bodies):** 115 VGPR, 17,408 B LDS, 0 spills. VGPR allocation 115→128 (8 waves/SIMD VGPR capacity), LDS-limited to 7 blocks/WGP = 7 waves/SIMD — no occupancy loss vs the f16 kernel (117 VGPR). Per packed dword (8 weights/lane) the dequant expansion is 3 shifts (`v_lshrrev_b32`), 4 fused LOP3 (`v_and_or_b32`, LLVM lowers `(t & mask) | 0x64006400`), 4 `v_pk_add_f16` and 4 `v_pk_mul_f16` = 15 instructions (16 with signed-TC XOR). Static asm totals across the 3 mode bodies (prologue + loop call sites; these are static loop-body counts, not dynamic per-stage counts): 54 `v_and_or_b32`, 48 `v_pk_add_f16`, 48 `v_pk_mul_f16`, 42 `v_lshrrev_b32`, 768 `v_dot2c_f32_f16`.
+
+**Exactness:** all 23 checks PASS (21 mode/shape combos + 2 exact-scale checks); max error vs FP64 reference of the FP16-dequant weights is ≤ 1.4e-5 on shapes up to 256×384×512, RMS relative error ≤ 3e-7, determinism bit-identical. Exact-scale tests (scale 0.5, integer weights) max error ≤ 3.5e-6 for ref max ~48–55 (pure FP32 accumulation-order difference). Signed-TC mode passes through the XOR + offset-binary zero-point path.
+
+**Baseline performance (9 bursts, kernel-only HIP events, mode 1 symmetric, same-run f16 baseline with pre-dequantised weights):**
+
+| Shape | W4A16 ms | W4A16 TFLOPS (% of 24.82) | var % | f16 baseline ms | f16 TFLOPS | W4/f16 |
+|---|---:|---:|---:|---:|---:|---:|
+| 1024³ | 0.1894 | 11.34 (45.7%) | 8.1 | 0.2289 | 9.38 | **1.21×** |
+| 2048³ | 1.2441 | 13.81 (55.6%) | 4.5 | 1.2532 | 13.71 | 1.01× |
+| 3072³ | 4.2122 | 13.77 (55.5%) | 4.5 | 4.1303 | 14.04 | 0.98× |
+| 4096³ | 9.9851 | 13.76 (55.5%) | 5.2 | 9.9691 | 13.79 | 1.00× |
+| 128×4096×4096 | 0.3761 | 11.42 (46.0%) | 4.2 | 0.4315 | 9.95 | **1.15×** |
+| 512×4096×4096 | 1.2683 | 13.55 (54.6%) | 3.7 | 1.2555 | 13.68 | 0.99× |
+| 128×11008×4096 | 0.8906 | 12.96 (52.2%) | 4.8 | 1.0077 | 11.45 | **1.13×** |
+| 512×11008×4096 | 3.4308 | 13.46 (54.2%) | 7.3 | 3.4142 | 13.52 | 1.00× |
+| 128×4096×11008 | 0.9293 | 12.42 (50.0%) | 3.7 | 0.8972 | 12.87 | 0.97× |
+| 512×4096×11008 | 3.4409 | 13.42 (54.1%) | 5.4 | 3.3771 | 13.67 | 0.98× |
+
+**Conclusion vs gates:** Phase 1 correctness gates PASS; resource gates PASS (≤128 VGPR target, 7 waves/SIMD, 0 spills); initial performance target ≥12.0 TFLOPS on 4096³ PASS (13.76 TFLOPS, 55.5% of dot2 peak); same-run ≥0.85× f16 gate PASS (0.97–1.21×). W4A16 matches the frozen f16 GEMM while cutting weight bytes from 16 bpw to 4.5 bpw symmetric (G=32), and is faster on small-M shapes where weight traffic matters (1.13–1.21×). The 15–16 TFLOPS stretch target was not reached by the baseline and needs Phase 2 schedule work (it is currently bounded by the same f16 issue-mix ceiling; dequant did not measurably erode throughput — 115 VGPR vs 117 and smaller B staged loads offset the dequant instructions). Remaining: Phase 2 schedule/tile tuning, Phase 3 GEMV/multi-token, Phase 4 integration, Phase 5 transformer benchmarks.

@@ -556,7 +556,26 @@ RDNA2 ISA 2.3.2/3.7/10.5 documents 64 kB GDS accessible by all WGPs with `ds_* .
 
 Previous candidates for future work: W4A16 fused dequant (dot2 FP16 peak 24.8 TFLOPS, ~13–17 TFLOPS achievable), real transformer prefill/decode shapes (M=128–512, N/K 4096/5120/11008/13824/14336), decode GEMV memory-level parallelism (165–238 GB/s vs 384 GB/s DRAM), and a narrow shape-gated Stream-K dispatch (e.g. `T` just above a 60-block multiple with high K) rather than replacing c8.
 
-**Next engine specification:** [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) defines the weight-only INT4 × FP16 path (pair-interleaved packed layout, group scales/zero points, fused in-kernel dequant via `v_lop3_b32` + `v_pk_add_f16` + `v_pk_mul_f16`, `v_dot2_f32_f16` accumulation, 64×64 prefill GEMM, MT GEMV, numerical tolerances, benchmark matrix and acceptance criteria).
+**Next engine (W4A16):** [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) defines the weight-only INT4 × FP16 path (pair-interleaved packed layout, transposed group scales/zero points, fused in-kernel dequant via `v_and_or_b32` (LOP3) + `v_pk_add_f16` + `v_pk_mul_f16`, `v_dot2_f32_f16` accumulation, 64×64 prefill GEMM, MT GEMV, numerical tolerances, benchmark matrix and acceptance criteria).
+
+### W4A16 baseline (Phase 1, isolated — measured)
+
+`kernels/w4a16.hip` (`gemm_nt_w4a16_kernel`, 64×64 tile, BK=32, G=32, 128 threads, fused dequant) is built only by `tools/build_w4a16.ps1` and is **not** in the production blob. Resources: **115 VGPR, 17,408 B LDS, 0 spills, 7 waves/SIMD**. Exactness PASS for all 3 modes (unsigned, symmetric, signed two's-complement) on 21 mode/shape cases incl. ragged shapes + determinism + exact-scale checks. Measured (9-burst round-robin HIP events, mode 1 symmetric, same-run frozen f16 baseline with pre-dequantized FP16 weights; log [`docs/w4a16-probe-output.txt`](docs/w4a16-probe-output.txt)):
+
+| Shape | W4A16 TFLOPS (% of 24.82 peak) | f16 baseline TFLOPS | W4/f16 | Weight bpw (sym, G=32) |
+|---|---:|---:|---:|---:|
+| 1024³ | 11.34 (45.7%) | 9.38 | **1.21×** | 4.5 vs 16 |
+| 2048³ | 13.81 (55.6%) | 13.71 | 1.01× | 4.5 vs 16 |
+| 3072³ | 13.77 (55.5%) | 14.04 | 0.98× | 4.5 vs 16 |
+| 4096³ | 13.76 (55.5%) | 13.79 | 1.00× | 4.5 vs 16 |
+| 128×4096×4096 | 11.42 (46.0%) | 9.95 | **1.15×** | 4.5 vs 16 |
+| 512×4096×4096 | 13.55 (54.6%) | 13.68 | 0.99× | 4.5 vs 16 |
+| 128×11008×4096 | 12.96 (52.2%) | 11.45 | **1.13×** | 4.5 vs 16 |
+| 512×11008×4096 | 13.46 (54.2%) | 13.52 | 1.00× | 4.5 vs 16 |
+| 128×4096×11008 | 12.42 (50.0%) | 12.87 | 0.97× | 4.5 vs 16 |
+| 512×4096×11008 | 13.42 (54.1%) | 13.67 | 0.98× | 4.5 vs 16 |
+
+Phase 1 meets its gates (≥12 TFLOPS on 4096³, ≥0.85× f16, 0 spills). The 15–16 TFLOPS stretch target needs Phase 2 schedule/tile work; decode/multi-token GEMV (Phase 3) and integration (Phase 4) remain pending.
 
 ---
 
@@ -579,13 +598,16 @@ Previous candidates for future work: W4A16 fused dequant (dot2 FP16 peak 24.8 TF
 | `kernels/i4_v5.hip` | Isolated split-K prototype: K-slice c8 + int4 combine kernel |
 | `kernels/i4_v6.hip` | Isolated supercluster tile-order experiment |
 | `kernels/i4_v7.hip` | Isolated persistent Stream-K prototype (mixed result, not integrated) |
+| `kernels/w4a16.hip` | Isolated W4A16 Phase 1 baseline GEMM (`gemm_nt_w4a16_kernel`, 64×64, G=32, fused dequant; not embedded) |
 | `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (**DO NOT RUN** on gfx1031: faults/hangs) |
 | `tools/build_kernels.ps1` | Production kernel compile + assembly report + blob generation (no experiments) |
-| `tools/build_i4_experiments.ps1` | Isolated experiment builds (not embedded) |
+| `tools/build_i4_experiments.ps1` | Isolated INT4 experiment builds (not embedded) |
+| `tools/build_w4a16.ps1` | Isolated W4A16 kernel build (not embedded) |
 | `tools/bench_kernels.py` | Standalone hsaco harness used during kernel development |
 | `tests/test_dll.py` | Correctness + benchmark suite through `bloodplugs.dll` |
 | `tests/scmu_experiment.py` | SCMU API validation + one-vs-multi accumulator group experiment |
 | `tests/i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate) |
+| `tests/w4a16_ref.py`, `tests/w4a16_probe.py` | W4A16 reference packer/dequant + Phase 1 exactness/round-robin probe vs f16 |
 | `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
 | `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
@@ -604,3 +626,4 @@ Previous candidates for future work: W4A16 fused dequant (dot2 FP16 peak 24.8 TF
 - [`docs/i4-v2-experiments-output.txt`](docs/i4-v2-experiments-output.txt), [`docs/i4-cluster-probe-output.txt`](docs/i4-cluster-probe-output.txt), [`docs/i4-pk-probe-output.txt`](docs/i4-pk-probe-output.txt) — v2 follow-ups, cluster and bank-model probes.
 - [`docs/i4-v3-probe-output.txt`](docs/i4-v3-probe-output.txt), [`docs/i4-v3-probe2-output.txt`](docs/i4-v3-probe2-output.txt), [`docs/i4-dispatch-probe-output.txt`](docs/i4-dispatch-probe-output.txt), [`docs/i4-small-dispatch-probe-output.txt`](docs/i4-small-dispatch-probe-output.txt) — SCMU v3, cache hints, swizzle and dispatch threshold.
 - [`docs/i4-v4-probe-output.txt`](docs/i4-v4-probe-output.txt), [`docs/i4-v5-splitk-probe-output.txt`](docs/i4-v5-splitk-probe-output.txt), [`docs/i4-v5-splitk-sweep-output.txt`](docs/i4-v5-splitk-sweep-output.txt), [`docs/i4-v6-supercluster-probe-output.txt`](docs/i4-v6-supercluster-probe-output.txt), [`docs/i4-v7-streamk-probe-output.txt`](docs/i4-v7-streamk-probe-output.txt) — v4–v7 experiment logs.
+- [`docs/w4a16-probe-output.txt`](docs/w4a16-probe-output.txt) — W4A16 Phase 1 exactness and benchmark log.
