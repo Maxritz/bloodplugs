@@ -1,0 +1,40 @@
+W4A16 post-v5 error-propagation diagnostic (Q8_0 reference vs frozen v3 combined-kl-g32)
+started 2026-12-27T23:27:29Z
+evaluator git commit 19c3543877e9a0a6322a42b7da071049f265dea0
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+D1 verified: TinyStories (TinyStoriesV2-GPT4) split=valid tokens=16384 windows=8 input_sha256=14679611a8ce6251...
+D2 sealed: Databricks Dolly 15k manifest_sha256=c3c11ce783928dd4... evaluated=False (not run)
+frozen v3 combined-kl-g32 verified: 16 layers, digest f9e9ae946d3001a7...
+frequency source: data\wikitext-2-train\calibration.llama32.tokens.json tokens=16384 sha256=7d72416526c38273...
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 Q8-ref weights (default W4 skipped)
+loaded layer 2/16 Q8-ref weights (default W4 skipped)
+loaded layer 3/16 Q8-ref weights (default W4 skipped)
+loaded layer 4/16 Q8-ref weights (default W4 skipped)
+loaded layer 5/16 Q8-ref weights (default W4 skipped)
+loaded layer 6/16 Q8-ref weights (default W4 skipped)
+loaded layer 7/16 Q8-ref weights (default W4 skipped)
+loaded layer 8/16 Q8-ref weights (default W4 skipped)
+loaded layer 9/16 Q8-ref weights (default W4 skipped)
+loaded layer 10/16 Q8-ref weights (default W4 skipped)
+loaded layer 11/16 Q8-ref weights (default W4 skipped)
+loaded layer 12/16 Q8-ref weights (default W4 skipped)
+loaded layer 13/16 Q8-ref weights (default W4 skipped)
+loaded layer 14/16 Q8-ref weights (default W4 skipped)
+loaded layer 15/16 Q8-ref weights (default W4 skipped)
+loaded layer 16/16 Q8-ref weights (default W4 skipped)
+model + buffers ready in 9.5s (logits buffers 2 x 1.05 GB)
+model init + frozen v3 upload 16.5s; GPU free/total 6618.7/12868.1 MB
+parity q8_ref: shape=[64, 128256] max_abs_diff=0 bit_exact=True passed=True coverage=176/176 missing=0
+parity w4a16_v3: shape=[64, 128256] max_abs_diff=0 bit_exact=True passed=True coverage=176/176 missing=0
+window 1/8: KL(Q8||W4)=0.04395 top1=88.23% nll_q8=1.6732 nll_w4=1.6872 q8=3.0s w4=24.0s total=27.0s
+window 2/8: KL(Q8||W4)=0.04129 top1=89.64% nll_q8=1.6220 nll_w4=1.6394 q8=3.4s w4=28.3s total=31.8s
+window 3/8: KL(Q8||W4)=0.04408 top1=89.45% nll_q8=1.5579 nll_w4=1.5690 q8=3.0s w4=23.5s total=26.5s
+window 4/8: KL(Q8||W4)=0.04126 top1=89.50% nll_q8=1.7476 nll_w4=1.7587 q8=3.0s w4=23.8s total=26.8s
+window 5/8: KL(Q8||W4)=0.03971 top1=91.06% nll_q8=1.5727 nll_w4=1.5851 q8=3.1s w4=23.6s total=26.7s
+window 6/8: KL(Q8||W4)=0.03670 top1=91.50% nll_q8=1.4994 nll_w4=1.5130 q8=2.9s w4=23.0s total=26.0s
+window 7/8: KL(Q8||W4)=0.03842 top1=90.28% nll_q8=1.4777 nll_w4=1.4806 q8=2.9s w4=24.5s total=27.4s
+window 8/8: KL(Q8||W4)=0.03588 top1=90.52% nll_q8=1.5117 nll_w4=1.5272 q8=3.0s w4=32.1s total=35.2s
+capture complete: ref=1408/1408 w4=1408/1408 missing=0 duplicates=0
+bounded raw fixtures: q8=7125387B w4=7125698B tokens=4
+wrote raw report build\w4a16_error_run\raw_report.json, CSV C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-error-propagation-results.csv, total wall 249.2s, GPU work 229.3s

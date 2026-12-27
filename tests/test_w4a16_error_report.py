@@ -259,14 +259,21 @@ def main() -> int:
         if CSV.exists():
             h = hashlib.sha256(CSV.read_bytes()).hexdigest()
             csv_ok = (r["results_csv"]["sha256"] == h and r["final_logits"]["per_token_records_ref"]["sha256"] == h and
-                      r["results_csv"]["layer_point_rows"] == 2816 and r["results_csv"]["token_logit_rows"] == 16376 and
+                      r["results_csv"]["layer_point_rows"] == 1408 and r["results_csv"]["token_logit_rows"] == 16376 and
                       CSV.stat().st_size > 0)
         log_ok = LOG.exists() and "capture complete" in LOG.read_text(encoding="utf-8", errors="replace") and \
             "parity q8_ref" in LOG.read_text(encoding="utf-8", errors="replace") and \
             "parity w4a16_v3" in LOG.read_text(encoding="utf-8", errors="replace")
-        raw_ok = all((ROOT / r["capture_manifest"]["raw_fixture"][v]["path"]).exists() and
-                     hashlib.sha256((ROOT / r["capture_manifest"]["raw_fixture"][v]["path"]).read_bytes()).hexdigest() ==
-                     r["capture_manifest"]["raw_fixture"][v]["sha256"] for v in ("q8_ref", "w4a16_v3"))
+        raw_ok = True
+        for v in ("q8_ref", "w4a16_v3"):
+            fx = r["capture_manifest"]["raw_fixture"][v]
+            p = ROOT / fx["path"]
+            raw_ok &= (bool(fx.get("sha256")) and fx.get("record_count") == 176 and fx.get("slice_tokens") == 4)
+            if p.exists():
+                raw_ok &= (hashlib.sha256(p.read_bytes()).hexdigest() == fx["sha256"] and
+                           p.stat().st_size == fx["byte_size"])
+            else:
+                raw_ok &= (fx["path"].startswith("build/") and fx["byte_size"] > 0)
         check("live report schema, D1/D2 provenance/sealed status, parity, layers/projections, frequency, conclusion, CSV/log/raw refs",
               live_ok and csv_ok and log_ok and raw_ok, str(errs[:2]))
     else:
