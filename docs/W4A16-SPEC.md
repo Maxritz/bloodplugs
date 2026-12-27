@@ -705,3 +705,46 @@ Exactness: **24/24 kernel/mode/layout combinations PASS** (96 shape checks: 4 ch
 - **Metadata layout still matters:** chunk1024 row-major 0.1075 ms vs transposed 0.1226 ms (1.14×) on 4096²; both are valid and beat GEMM.
 - **Ragged/padding/tail correctness preserved** across all modes and layouts; no spills.
 - **Production unchanged as instructed:** the chunked kernels remain an isolated experiment (`kernels/w4a16_chunk.hip`, `tools/build_w4a16_chunk.ps1`, `tests/w4a16_chunk_probe.py`); the production M=8 dispatch still selects the 64×64 GEMM. Next candidate step is integrating the measured chunk256 GEMV (or confirming with a dedicated regression/benchmark) and then the 16×64/32×64 small-M GEMM experiments.
+
+---
+
+## 18. Small-M GEMM variants (16×64 / 32×64 vs 64×64 control, isolated)
+
+Implemented `kernels/w4a16_smallm.hip` (built by `tools/build_w4a16_smallm.ps1` -> `build/w4a16_smallm_gfx1031.hsaco`, NOT embedded; production M=8 dispatch unchanged). Tested by `tests/w4a16_smallm_probe.py`; log `docs/w4a16-smallm-probe-output.txt` (GPU idle confirmed before run).
+
+### 18.1 Designs and resources
+
+| Kernel | Tile / waves | Lane tile | Block | sA stride / LDS | sB LDS | Total LDS | VGPR | Spills | Occ waves/SIMD | Grid waves at 4096² M=8 |
+|---|---|---|---|---|---:|---:|---:|---:|---:|---:|
+| `gemm_nt_w4a16_16x64_kernel` | 16×64, 1 wave (32 thr) | 4×8 = 32 acc (`lane_m=lane>>3`, `lane_n=lane&7`) | 32 | 20 → 2,560 B | 8,704 B | 11,264 B | 128 | 0 | 8 | 64 (0.8/SIMD) |
+| `gemm_nt_w4a16_32x64_kernel` | 32×64, 2 waves (64 thr), 1×2 waves of 32×32 | 4×8 = 32 acc | 64 | 36 → 4,608 B | 8,704 B | 13,312 B | 117 | 0 | 8 | 128 (1.6/SIMD) |
+| `gemm_nt_w4a16_kernel` (control) | 64×64, 4 waves (128 thr) | 4×8 = 32 acc | 128 | 68 → 8,704 B | 8,704 B | 17,408 B | 115 | 0 | 7 | 256 (3.2/SIMD) |
+
+- 32×64: one thread stages one full N row (64 rows / 64 threads, 16 B packed = one G=32 group, 4 dequant dwords); same double-buffered load→compute→store pipeline, one barrier/stage.
+- 16×64: one thread stages two N rows (64/32, 2×uint4 packed); 16×64 output fits one wave via 4×8-lane mapping (4 lane_m × 4 rows = 16; 8 lane_n × 8 cols = 64), keeping the exact 32-accumulator compute kernel/LDS pattern.
+- Both support all 3 quantisation modes and both metadata layouts (flags bit 2); control 64×64 supports transposed metadata only (as before). LDS 11–13 KiB vs 17.4 KiB raises theoretical occupancy from 7 to 8 waves/SIMD; at N=4096, M≤16 the small-M grids have fewer total waves (grid-limited 0.8–1.6/SIMD vs 3.2/SIMD), which affects latency hiding.
+
+### 18.2 Exactness
+
+**15/15 kernel/mode/layout combinations PASS** = 6 shapes (`8×65×96`, `5×33×512`, `17×65×128`, `31×129×256`, `64×64×32`, `33×130×96`) across modes 0/1/2, transposed + row-major for 16×64/32×64 and transposed for 64×64 control, plus bit-identical determinism; worst max error 5.97e-6 vs FP64 FP16-dequant reference.
+
+### 18.3 Measured performance (N=K=4096, 9 bursts × 15 launches, mode 1 symmetric unless noted)
+
+**M sweep (mode 1; transposed = canonical GEMM layout; row = row-major metadata):**
+
+| M | 16×64 trans ms (var%) | 16×64 row ms | 32×64 trans ms (var%) | 32×64 row ms | 64×64 trans ms (var%) | Best vs 64×64 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 8 | **0.1665** (17.8) | 0.1946 | 0.1904 (7.9) | 0.1983 | 0.2216 (5.3) | 16×64: **1.33×** |
+| 16 | **0.1679** (4.0) | 0.1953 | 0.1797 (3.1) | 0.1983 | 0.2205 (4.4) | 16×64: **1.31×** |
+| 32 | 0.2209 (6.1) | 0.2978 | **0.1869** (16.2) | 0.2052 | 0.2221 (3.7) | 32×64: **1.19×** |
+| 64 | 0.4051 (3.9) | 0.5222 | 0.3288 (6.7) | 0.3133 | **0.2278** (4.5) | 64×64 (16×64 0.56×, 32×64 0.69×) |
+
+- **M≤16: 16×64 wins** by ~31–33% over 64×64; **M=32: 32×64 wins** by ~19%; **M=64: 64×64 control wins** (small tiles lose weight reuse; 16×64 0.56×, 32×64 0.69×).
+- **Transposed metadata is faster for GEMM** across all small-M cases (row-major 10–35% slower depending on shape/kernel); both layouts are correct. This is the opposite preference from GEMV, confirming layout must be a first-class dispatch input.
+- **All three modes (mode comparison at M=16/32, transposed):** exactness PASS for modes 0/1/2; latency within ~0–25% of each other, with mode 2 (signed TC XOR + zero load) generally slightly slower at M=32 (16×64 0.2813 vs 0.2421 mode1; 32×64 0.2209 vs 0.2100; 64×64 0.2414 vs 0.2425). Mode 0 vs mode 1 differences are within run variance.
+
+### 18.4 Findings and disposition
+
+- Small-M GEMM is a **modest win over the 64×64 control** for M≤32 (16×64 1.31–1.33× at M=8/16; 32×64 1.19× at M=32), not a replacement for all shapes. Recommended future thresholds (once integrated behind the planner/registry): M≤16 → 16×64; 17–32 → 32×64; ≥64 → 64×64; M=33–63 should be measured before setting a hard boundary.
+- **Chunk256 GEMV remains the M=8 champion:** at M=8 4096² it measured 0.0949 ms vs 16×64 GEMM's 0.1665 ms (1.75× faster than the best small-M GEMM, 2.33× faster than 64×64). Retain chunk256 as a validated experimental candidate; promotion of chunk256 M=8 dispatch is evaluated separately from small-M GEMM integration.
+- Both small-M GEMM kernels remain isolated (`kernels/w4a16_smallm.hip`, `tools/build_w4a16_smallm.ps1`, `tests/w4a16_smallm_probe.py`); no production dispatch or embedded blob changes. Next in the revised sequence: kernel capability registry and performance-profile format.

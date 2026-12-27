@@ -630,6 +630,19 @@ Findings: single-token decode beats f16 GEMV by **1.41–1.82×** at 3.5× fewer
 
 chunk512/1024 also beat GEMM (1.9–3.4×); chunk2048 is slower (occupancy 4 waves/SIMD) but still beats GEMM. Smaller chunks win despite more barriers (chunk256: 31 barriers, 9 waves/SIMD; chunk1024: 7 barriers, 8 waves/SIMD; chunk2048: 3 barriers, 4 waves/SIMD). Production M=8 dispatch remains GEMM until integration is explicitly approved; log [`docs/w4a16-chunk-probe-output.txt`](docs/w4a16-chunk-probe-output.txt), details [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) §17.
 
+### Small-M GEMM variants (16×64 / 32×64 vs 64×64 control, isolated)
+
+`kernels/w4a16_smallm.hip` (built by `tools/build_w4a16_smallm.ps1`; not embedded) adds `gemm_nt_w4a16_16x64_kernel` (1 wave/32 threads, LDS 11,264 B, 128 VGPR, 0 spills, occ 8 waves/SIMD) and `gemm_nt_w4a16_32x64_kernel` (2 waves/64 threads, LDS 13,312 B, 117 VGPR, 0 spills, occ 8 waves/SIMD) against the 64×64 control (LDS 17,408 B, 115 VGPR, 0 spills, occ 7). Both support 3 modes and both metadata layouts; exactness **15/15 kernel/mode/layout combos PASS** (6 shapes incl. ragged, determinism, max err 5.97e-6). Measured N=K=4096, mode 1, transposed metadata (9×15 HIP events, GPU idle):
+
+| M | 16×64 ms | 32×64 ms | 64×64 control ms | Best vs control |
+|---:|---:|---:|---:|---:|
+| 8 | **0.1665** | 0.1904 | 0.2216 | 16×64 **1.33×** |
+| 16 | **0.1679** | 0.1797 | 0.2205 | 16×64 **1.31×** |
+| 32 | 0.2209 | **0.1869** | 0.2221 | 32×64 **1.19×** |
+| 64 | 0.4051 | 0.3288 | **0.2278** | 64×64 (small tiles lose weight reuse) |
+
+Row-major metadata is 10–35% slower than transposed for GEMM (opposite of GEMV); modes 0/1/2 are exact and within ~0–25% latency (mode 2 generally slightly slower). At M=8 the chunk256 GEMV candidate (0.0949 ms) remains 1.75× faster than the best small-M GEMM. Production dispatch unchanged; log [`docs/w4a16-smallm-probe-output.txt`](docs/w4a16-smallm-probe-output.txt), details [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) §18.
+
 ### W4A16 C ABI integration (Phase 4 — opt-in, separate kernel module)
 
 The W4A16 execution family is now callable through the plugin C ABI while the production INT4 c8 kernel and its embedded blob (`src/kernel_blob.blood`) remain unchanged:
@@ -669,11 +682,13 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `kernels/i4_v7.hip` | Isolated persistent Stream-K prototype (mixed result, not integrated) |
 | `kernels/w4a16.hip` | W4A16 Phase 1 GEMM (`gemm_nt_w4a16_kernel`) + Phase 3 decode/batched GEMV (`gemv_nt_w4a16_kernel`), embedded in the separate opt-in module `src/w4a16_blob.blood` |
 | `kernels/w4a16_chunk.hip` | Isolated M=8 K-chunked activation-staging experiment (`gemv_nt_w4a16_chunk{256,512,1024,2048}_kernel`); not embedded |
+| `kernels/w4a16_smallm.hip` | Isolated small-M GEMM variants (`gemm_nt_w4a16_16x64_kernel`, `gemm_nt_w4a16_32x64_kernel`); not embedded |
 | `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (**DO NOT RUN** on gfx1031: faults/hangs) |
 | `tools/build_kernels.ps1` | Production kernel compile + assembly report + blob generation (no experiments) |
 | `tools/build_i4_experiments.ps1` | Isolated INT4 experiment builds (not embedded) |
 | `tools/build_w4a16.ps1` | W4A16 kernel build: `build/w4a16_gfx1031.hsaco` + separate `src/w4a16_blob.blood` module (production INT4 blob untouched) |
 | `tools/build_w4a16_chunk.ps1` | Isolated M=8 K-chunked experiment build (`build/w4a16_chunk_gfx1031.hsaco`; not embedded) |
+| `tools/build_w4a16_smallm.ps1` | Isolated small-M GEMM experiment build (`build/w4a16_smallm_gfx1031.hsaco`; not embedded) |
 | `tools/bench_kernels.py` | Standalone hsaco harness used during kernel development |
 | `tests/test_dll.py` | Correctness + benchmark suite through `bloodplugs.dll` |
 | `tests/scmu_experiment.py` | SCMU API validation + one-vs-multi accumulator group experiment |
@@ -682,6 +697,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `tests/w4a16_gemv_probe.py` | W4A16 decode/batched GEMV exactness + experiment matrix vs f16 GEMV/GEMM |
 | `tests/test_w4a16_dll.py` | Plugin-level W4A16 C ABI tests (feature flag, validation, host/device, both layouts, all modes) |
 | `tests/w4a16_chunk_probe.py` | M=8 K-chunked LDS experiment: exactness, resources/occupancy, round-robin benchmark vs W4 GEMM/GEMV + f16 baselines |
+| `tests/w4a16_smallm_probe.py` | 16×64 / 32×64 / 64×64 small-M GEMM exactness, resources, M sweep and mode/layout comparisons |
 | `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
 | `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
@@ -704,4 +720,5 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 - [`docs/w4a16-gemv-probe-output.txt`](docs/w4a16-gemv-probe-output.txt) — W4A16 Phase 3 decode/batched GEMV exactness and benchmark log.
 - [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt) — W4A16 C ABI integration test log.
 - [`docs/w4a16-chunk-probe-output.txt`](docs/w4a16-chunk-probe-output.txt) — M=8 K-chunked activation-staging exactness and benchmark log.
+- [`docs/w4a16-smallm-probe-output.txt`](docs/w4a16-smallm-probe-output.txt) — small-M GEMM (16×64/32×64/64×64) exactness and benchmark log.
 - [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) — revised SCMU architecture review and W4A16 roadmap (layout as a first-class planning dimension).
