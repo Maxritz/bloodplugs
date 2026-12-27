@@ -645,3 +645,63 @@ Regression tests added (`tests/test_w4a16_dll.py`, log `docs/test-w4a16-dll-outp
 - `blood check` ok, `blood test` 9/9 PASS, plugin tests PASS; existing production APIs untouched.
 
 This closes the M=8 boundary correction; next in the revised sequence are M=8 K-chunked LDS experiments, 16×64/32×64 small-M GEMM variants, the capability registry and measured planner, then transformer projection validation.
+
+---
+
+## 17. M=8 K-chunked activation-staging experiment (isolated — beats GEMM)
+
+Implemented `kernels/w4a16_chunk.hip` (built by `tools/build_w4a16_chunk.ps1` -> `build/w4a16_chunk_gfx1031.hsaco`, NOT embedded in the plugin blob; existing GEMV/GEMM kernels and production M=8 dispatch unchanged). Tested by `tests/w4a16_chunk_probe.py`; raw log `docs/w4a16-chunk-probe-output.txt` (two runs; second rerun after confirming GPU idle).
+
+### 17.1 Design
+
+- Fixed **MT=8** tokens per block (padded rows >= M zero) and **RB=4 rows per wave** so each 4-wave block covers 16 output rows (`grid.x = ceil(N/16)`). Persistent `acc[4][8]` FP32 accumulators stay in registers across K chunks.
+- **Single-buffered K-chunk loop:** stage one `KCHUNK` activation slice for all 8 tokens into dynamic LDS -> `__syncthreads()` -> process the packed weight groups of that slice into accumulators -> `__syncthreads()` before reusing LDS (2×chunks−1 barriers). KCHUNK 256/512/1024/2048 -> dynamic LDS 4/8/16/32 KiB (the existing full-K GEMV uses 64 KiB at K=4096).
+- **Activation swizzle per chunk:** `D = KCHUNK/2` half2 dwords, `S = D/32` dwords per lane; source dword j -> `lane = j/S`, `q = (j%S)>>2`, `sub = j&3` -> `dest = m*D + q*128 + lane*4 + sub`. Each lane's activation quad is a conflict-free `ds_read_b128` at `q*128 + lane*4`.
+- **Weight lane mapping:** S bytes per lane = S/4 packed dwords = S/4 activation quads. For KCHUNK >= 1024 (S >= 16) each lane owns `GP=S/16` contiguous G=32 groups (uint4 per group, 4 dwords = 4 quads); KCHUNK=512 uses uint2 (2 lanes/group); KCHUNK=256 uses uint32 (4 lanes/group). Dequant is the identical `v_and_or_b32` + `v_pk_add_f16` + `v_pk_mul_f16` sequence; all 3 modes and both metadata layouts (flags bit 2) are supported. Tail chunks guard per group (`g < K/32`) and stage only valid dwords; ragged M/N handled.
+
+### 17.2 Resources and exactness
+
+| Kernel | VGPR | Dynamic LDS @MT=8 | Spills | Occupancy (waves/SIMD) | Barriers @K=4096 |
+|---|---:|---:|---:|---:|---:|
+| `gemv_nt_w4a16_chunk256_kernel` | 107 | 4 KiB | 0 | 9 | 31 |
+| `gemv_nt_w4a16_chunk512_kernel` | 96 | 8 KiB | 0 | 10 | 15 |
+| `gemv_nt_w4a16_chunk1024_kernel` | 98 | 16 KiB | 0 | 8 | 7 |
+| `gemv_nt_w4a16_chunk2048_kernel` | 99 | 32 KiB | 0 | 4 | 3 |
+
+Exactness: **24/24 kernel/mode/layout combinations PASS** (96 shape checks: 4 chunks × 3 modes × 2 metadata layouts × 4 shapes `8×65×96`, `5×33×512`, `8×64×1024`, `8×17×11008`) including M padding, ragged N, K tails at 96/512/1024/11008, bit-identical determinism; worst max error 1.77e-5 vs FP64 FP16-dequant reference.
+
+### 17.3 Measured performance (mode 1 symmetric, 9 bursts × 15 launches, same-run baselines, GPU idle before rerun)
+
+| Shape | Candidate | ms | var % | packed GB/s | TFLOPS | vs W4 GEMM | vs f16 GEMV | vs f16 GEMM |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 8×4096×4096 | W4 GEMM (current M=8 prod) | 0.2212 | 4.6 | 42.7 | 1.21 | 1.00 | 1.43 | 1.09 |
+| | W4 GEMV full-K row | 0.4437 | 29.4 | 21.3 | 0.60 | 0.50 | 0.71 | 0.54 |
+| | f16 GEMV | 0.3163 | 7.0 | 106.1 | 0.85 | 0.70 | 1.00 | 0.76 |
+| | f16 GEMM | 0.2415 | 10.4 | 138.9 | 1.11 | 0.92 | 1.31 | 1.00 |
+| | **chunk256** | **0.0949** | 17.9 | 99.4 | 2.83 | **2.33×** | **3.33×** | **2.55×** |
+| | chunk512 | 0.1106 | 4.8 | 85.3 | 2.43 | 2.00× | 2.86× | 2.18× |
+| | chunk1024 | 0.1075 | 11.7 | 87.8 | 2.50 | 2.06× | 2.94× | 2.25× |
+| | chunk2048 | 0.1662 | 9.6 | 56.8 | 1.61 | 1.33× | 1.90× | 1.45× |
+| | chunk1024 transposed meta | 0.1226 | 13.2 | 77.0 | 2.19 | 1.80× | 2.58× | 1.97× |
+| 8×11008×4096 | W4 GEMM | 0.7356 | 8.0 | 34.5 | 0.98 | 1.00 | 0.68 | 1.47 |
+| | f16 GEMV | 0.4970 | 2.2 | 181.4 | 1.45 | 1.48 | 1.00 | 2.18 |
+| | **chunk256** | **0.1891** | 12.2 | 134.1 | 3.81 | **3.89×** | **2.63×** | **5.73×** |
+| | chunk512 | 0.2171 | 6.7 | 116.8 | 3.32 | 3.39× | 2.29× | 4.99× |
+| | chunk1024 | 0.2424 | 6.7 | 104.6 | 2.98 | 3.03× | 2.05× | 4.47× |
+| | chunk2048 | 0.3700 | 4.4 | 68.5 | 1.95 | 1.99× | 1.34× | 2.93× |
+| 8×4096×11008 | W4 GEMM | 0.5528 | 1.3 | 45.9 | 1.30 | 1.00 | N/A* | 0.96 |
+| | f16 GEMM | 0.5285 | 0.8 | 170.6 | 1.37 | 1.05 | N/A* | 1.00 |
+| | **chunk256** | **0.2292** | 10.4 | 110.7 | 3.15 | **2.41×** | N/A* | **2.31×** |
+| | chunk512 | 0.2957 | 1.8 | 85.8 | 2.44 | 1.87× | N/A* | 1.79× |
+| | chunk1024 | 0.2712 | 2.5 | 93.5 | 2.66 | 2.04× | N/A* | 1.95× |
+| | chunk2048 | 0.4960 | 0.9 | 51.1 | 1.45 | 1.11× | N/A* | 1.07× |
+
+*Existing full-K GEMV cannot run 8×4096×11008: its activation LDS would be 180,224 B > 64 KiB (the chunked kernel uses 4–32 KiB independent of K).
+
+### 17.4 Findings and disposition
+
+- **K-chunked staging beats the current M=8 W4A16 GEMM on every measured shape.** Best chunk256: 0.0949 vs 0.2212 ms (2.33×) at 8×4096×4096, 0.1891 vs 0.7356 ms (3.89×) at 8×11008×4096, 0.2292 vs 0.5528 ms (2.41×) at 8×4096×11008. It also beats same-run f16 GEMV by 2.6–3.3× and f16 GEMM by 2.3–5.7×.
+- **Smaller chunks win despite more barriers:** chunk256 has 31 barriers and 4 KiB LDS (occupancy 9 waves/SIMD) vs chunk1024's 7 barriers/16 KiB (8 waves/SIMD) vs chunk2048's 3 barriers/32 KiB (4 waves/SIMD). Synchronisation cost is outweighed by occupancy and reduced staging footprint; double-buffering was not needed for this win.
+- **Metadata layout still matters:** chunk1024 row-major 0.1075 ms vs transposed 0.1226 ms (1.14×) on 4096²; both are valid and beat GEMM.
+- **Ragged/padding/tail correctness preserved** across all modes and layouts; no spills.
+- **Production unchanged as instructed:** the chunked kernels remain an isolated experiment (`kernels/w4a16_chunk.hip`, `tools/build_w4a16_chunk.ps1`, `tests/w4a16_chunk_probe.py`); the production M=8 dispatch still selects the 64×64 GEMM. Next candidate step is integrating the measured chunk256 GEMV (or confirming with a dedicated regression/benchmark) and then the 16×64/32×64 small-M GEMM experiments.
