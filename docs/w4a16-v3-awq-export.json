@@ -1,0 +1,26 @@
+{
+  "format": "bloodplugs.w4a16-awq-export",
+  "schema_version": 1,
+  "created_utc": "2026-12-27T21:24:41Z",
+  "candidate": "combined-kl-g32",
+  "format_version": 1,
+  "archive": {
+    "path": "build/w4a16_v3_frozen/combined-kl-g32.w4awq",
+    "bytes": 608745072,
+    "sha256": "b6ce88614566e4c8556b997bbcd508fab265a77b8ccf0f21c0e326ba40a567c2",
+    "n_tensors": 80,
+    "note": "binary archive lives under git-ignored build/ and is regenerated from the frozen manifest + calibration slice; summary JSON is committed"
+  },
+  "payload_bytes": {
+    "packed_weights": 486539264,
+    "quant_metadata_scales_zeros": 121634816,
+    "awq_inv_scales_fp16": 524288
+  },
+  "loader_roundtrip_sha256_verified": true,
+  "production_unchanged": {
+    "int4_c8_blob": true,
+    "w4a16_blob": true,
+    "selector": true,
+    "note": "separate experimental AWQ kernel module + C ABI; production symmetric mode preserved"
+  }
+}

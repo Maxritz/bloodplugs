@@ -23,6 +23,7 @@ extern service Bridge {
 
     fn bp_bridge_load(@ptr image: [u8]) -> i32 = "bp_bridge_load"
     fn bp_bridge_load_w4a16(@ptr image: [u8]) -> i32 = "bp_bridge_load_w4a16"
+    fn bp_bridge_load_w4a16_awq(@ptr image: [u8]) -> i32 = "bp_bridge_load_w4a16_awq"
     fn bp_bridge_launch(kernel: u32, gx: u32, gy: u32, gz: u32, bx: u32, by: u32, bz: u32, lds: u32, args: [u64]) -> i32 = "bp_bridge_launch"
     fn bp_bridge_sync() -> i32 = "bp_bridge_sync"
     fn bp_bridge_last_ms() -> f64 = "bp_bridge_last_ms"
@@ -35,4 +36,6 @@ extern service Bridge {
     fn bp_bridge_get_gemv_max() -> u64 = "bp_bridge_get_gemv_max"
     fn bp_bridge_set_w4a16_enabled(v: u64) = "bp_bridge_set_w4a16_enabled"
     fn bp_bridge_get_w4a16_enabled() -> u64 = "bp_bridge_get_w4a16_enabled"
+    fn bp_bridge_set_w4a16_awq_enabled(v: u64) = "bp_bridge_set_w4a16_awq_enabled"
+    fn bp_bridge_get_w4a16_awq_enabled() -> u64 = "bp_bridge_get_w4a16_awq_enabled"
 }

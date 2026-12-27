@@ -64,6 +64,9 @@ static hipModule_t g_module = NULL;
 static hipModule_t g_w4_module = NULL;
 static hipFunction_t g_fn_w4_gemm = NULL;
 static hipFunction_t g_fn_w4_gemv = NULL;
+static hipModule_t g_w4awq_module = NULL;
+static hipFunction_t g_fn_w4awq_gemm = NULL;
+static hipFunction_t g_fn_w4awq_gemv = NULL;
 static hipFunction_t g_fn_f16 = NULL;
 static hipFunction_t g_fn_i8 = NULL;
 static hipFunction_t g_fn_i4 = NULL;
@@ -261,6 +264,12 @@ uint64_t g_w4a16_enabled = 0;
 void bp_bridge_set_w4a16_enabled(uint64_t v) { g_w4a16_enabled = v ? 1u : 0u; }
 uint64_t bp_bridge_get_w4a16_enabled(void) { return g_w4a16_enabled; }
 
+// Experimental W4A16+AWQ opt-in flag/module (separate from the production
+// W4A16 blob and selector; disabled by default).
+uint64_t g_w4a16_awq_enabled = 0;
+void bp_bridge_set_w4a16_awq_enabled(uint64_t v) { g_w4a16_awq_enabled = v ? 1u : 0u; }
+uint64_t bp_bridge_get_w4a16_awq_enabled(void) { return g_w4a16_awq_enabled; }
+
 int32_t bp_bridge_load(const void* image) {
     if (!g_ready) { set_error(-110, "bridge not initialized"); return -110; }
     if (!image) { set_error(-113, "null kernel image"); return -113; }
@@ -311,6 +320,21 @@ int32_t bp_bridge_load_w4a16(const void* image) {
     return 0;
 }
 
+// Experimental W4A16+AWQ module: separate code object loaded on demand by the
+// AWQ C ABI only. Production W4A16 module/selector stay untouched.
+int32_t bp_bridge_load_w4a16_awq(const void* image) {
+    if (!g_ready) { set_error(-110, "bridge not initialized"); return -110; }
+    if (!image) { set_error(-113, "null kernel image"); return -113; }
+    if (g_w4awq_module && g_fn_w4awq_gemm && g_fn_w4awq_gemv) return 0;
+    hipError_t rc = p_hipModuleLoadData(&g_w4awq_module, image);
+    if (rc != 0) { set_hip_error("hipModuleLoadData(w4a16_awq)", rc); return (int32_t)rc; }
+    rc = p_hipModuleGetFunction(&g_fn_w4awq_gemm, g_w4awq_module, "gemm_nt_w4a16_awq_kernel");
+    if (rc != 0) { set_hip_error("hipModuleGetFunction(gemm_nt_w4a16_awq_kernel)", rc); return (int32_t)rc; }
+    rc = p_hipModuleGetFunction(&g_fn_w4awq_gemv, g_w4awq_module, "gemv_nt_w4a16_awq_kernel");
+    if (rc != 0) { set_hip_error("hipModuleGetFunction(gemv_nt_w4a16_awq_kernel)", rc); return (int32_t)rc; }
+    return 0;
+}
+
 // kernel: 0 = fp16 dot2, 1 = int8 dot4, 2 = int4 dot8, 3 = int16 dot2, 4 = int4 coop1.
 // Every kernel argument is an 8-byte slot (pointers and uint64 dimensions);
 // the bridge turns the flat u64 array into the void** kernelParams HIP wants.
@@ -334,6 +358,8 @@ int32_t bp_bridge_launch(uint32_t kernel, uint32_t gx, uint32_t gy, uint32_t gz,
         case 11: fn = g_fn_i4_c8; break;
         case 12: fn = g_fn_w4_gemm; break;
         case 13: fn = g_fn_w4_gemv; break;
+        case 14: fn = g_fn_w4awq_gemm; break;
+        case 15: fn = g_fn_w4awq_gemv; break;
         default: break;
     }
     if (!fn) { set_error(-114, "kernel not loaded"); return -114; }

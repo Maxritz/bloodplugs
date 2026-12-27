@@ -227,12 +227,14 @@ def quantize_w4(w32: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 class NativeModel:
-    def __init__(self, model_path: str, log: Log, max_t: int = CTX, w4_quant=None):
+    def __init__(self, model_path: str, log: Log, max_t: int = CTX, w4_quant=None,
+                 awq_fused: bool = False):
         if int(lib.bloodplugs_init()) != 0:
             raise RuntimeError("bloodplugs_init failed")
         lib.bloodplugs_set_w4a16_enabled(1)
         self.log = log
         self.max_t = max_t
+        self.awq_fused = awq_fused
         self.mod = H.Mod(str(OPS_HSACO))
         self.hip = H.hip
         self.gguf = GGUFReader(model_path)
@@ -410,12 +412,13 @@ class NativeModel:
     def klaunch(self, name, gx, block, vals):
         GP.launch_args(self.mod.fn(name), int(gx), int(block), 0, vals)
 
-    def proj(self, variant: str, layer: int, name: str, a_ptr: int, c_ptr: int, T: int, N: int, K: int):
+    def proj(self, variant: str, layer: int, name: str, a_ptr: int, c_ptr: int, T: int, N: int, K: int,
+             pre_scaled: bool = False):
         if variant == "q8":
             rc = int(lib.bloodplugs_dev_gemm_f16(a_ptr, self.q8[layer][name], c_ptr, T, N, K))
         else:
             inv_ptr = self.w4_inv_scale[layer][name]
-            if inv_ptr:
+            if inv_ptr and not pre_scaled:
                 gx = min((T * K + 255) // 256, 65535)
                 self.klaunch("eval_channel_scale_copy_kernel", gx, 256,
                              [GP.ptr_arg(a_ptr), GP.ptr_arg(inv_ptr), GP.ptr_arg(self.scale_buf),
@@ -440,15 +443,25 @@ class NativeModel:
         self.klaunch("eval_embed_gather_kernel", T, 256,
                      [GP.ptr_arg(self.embed), GP.ptr_arg(self.ids), GP.ptr_arg(self.x),
                       ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN)])
+        fused = (variant == "w4") and bool(self.awq_fused)
         for l in range(LAYERS):
-            # attention norm + QKV
-            self.klaunch("eval_rmsnorm_kernel", T, 256,
-                         [GP.ptr_arg(self.x), GP.ptr_arg(self.attn_norm[l]), GP.ptr_arg(self.h),
-                          ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+            # attention norm + QKV (AWQ scale fused into norm output for w4 fused path)
+            qkv_scale = self.w4_inv_scale[l]["qkv"] if fused else 0
+            if qkv_scale:
+                self.klaunch("eval_rmsnorm_scale_kernel", T, 256,
+                             [GP.ptr_arg(self.x), GP.ptr_arg(self.attn_norm[l]),
+                              GP.ptr_arg(qkv_scale), GP.ptr_arg(self.h),
+                              ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+                qkv_pre = True
+            else:
+                self.klaunch("eval_rmsnorm_kernel", T, 256,
+                             [GP.ptr_arg(self.x), GP.ptr_arg(self.attn_norm[l]), GP.ptr_arg(self.h),
+                              ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+                qkv_pre = False
             Nqkv = (NH + 2 * NKV) * HD
             if input_hook is not None and variant == "q8":
                 input_hook(l, "qkv", self.h, T, Nqkv, HIDDEN)
-            self.proj(variant, l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN)
+            self.proj(variant, l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN, pre_scaled=qkv_pre)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN))
             self.klaunch("eval_rope_pack_qk_kernel", T, 32,
@@ -459,6 +472,8 @@ class NativeModel:
             self.klaunch("eval_v_transpose_kernel", min((nvt + 255) // 256, 65535), 256,
                          [GP.ptr_arg(self.qkv_f32), GP.ptr_arg(self.vt), ctypes.c_uint64(T),
                           ctypes.c_uint64(NH), ctypes.c_uint64(NKV), ctypes.c_uint64(HD)])
+            o_scale = self.w4_inv_scale[l]["o"] if fused else 0
+            o_pre = bool(o_scale)
             for h in range(NH):
                 kv = h // 4
                 qp = self.qh + h * T * HD * 2
@@ -471,38 +486,63 @@ class NativeModel:
                               ctypes.c_uint64(T), ctypes.c_float(0.125)])
                 rc = int(lib.bloodplugs_dev_gemm_f16(self.probs, vp, self.head_out, T, HD, T))
                 assert rc == 0, f"attn pv rc={rc}"
-                self.klaunch("eval_store_head_kernel", min((T * HD + 255) // 256, 65535), 256,
-                             [GP.ptr_arg(self.head_out), GP.ptr_arg(self.attn_out),
-                              ctypes.c_uint64(T), ctypes.c_uint64(h * HD),
-                              ctypes.c_uint64(HIDDEN), ctypes.c_uint64(HD)])
+                if o_scale:
+                    self.klaunch("eval_store_head_scale_kernel", min((T * HD + 255) // 256, 65535), 256,
+                                 [GP.ptr_arg(self.head_out), GP.ptr_arg(o_scale), GP.ptr_arg(self.attn_out),
+                                  ctypes.c_uint64(T), ctypes.c_uint64(h * HD),
+                                  ctypes.c_uint64(HIDDEN), ctypes.c_uint64(HD)])
+                else:
+                    self.klaunch("eval_store_head_kernel", min((T * HD + 255) // 256, 65535), 256,
+                                 [GP.ptr_arg(self.head_out), GP.ptr_arg(self.attn_out),
+                                  ctypes.c_uint64(T), ctypes.c_uint64(h * HD),
+                                  ctypes.c_uint64(HIDDEN), ctypes.c_uint64(HD)])
             # O projection + residual
             if input_hook is not None and variant == "q8":
                 input_hook(l, "o", self.attn_out, T, HIDDEN, HIDDEN)
-            self.proj(variant, l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN)
+            self.proj(variant, l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN, pre_scaled=o_pre)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN))
             self.klaunch("eval_residual_add_kernel", min((T * HIDDEN + 255) // 256, 65535), 256,
                          [GP.ptr_arg(self.x), GP.ptr_arg(self.o_f32), ctypes.c_uint64(T * HIDDEN)])
-            # FFN norm + gate/up + SiLU
-            self.klaunch("eval_rmsnorm_kernel", T, 256,
-                         [GP.ptr_arg(self.x), GP.ptr_arg(self.ffn_norm[l]), GP.ptr_arg(self.h),
-                          ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+            # FFN norm + gate/up + SiLU (dual fused norm for gate/up, fused scale in SiLU for down)
+            g_scale = self.w4_inv_scale[l]["gate"] if fused else 0
+            u_scale = self.w4_inv_scale[l]["up"] if fused else 0
+            if g_scale and u_scale:
+                self.klaunch("eval_rmsnorm_dual_scale_kernel", T, 256,
+                             [GP.ptr_arg(self.x), GP.ptr_arg(self.ffn_norm[l]),
+                              GP.ptr_arg(g_scale), GP.ptr_arg(u_scale),
+                              GP.ptr_arg(self.h), GP.ptr_arg(self.scale_buf),
+                              ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+                gate_in, up_in, gu_pre = self.h, self.scale_buf, True
+            else:
+                self.klaunch("eval_rmsnorm_kernel", T, 256,
+                             [GP.ptr_arg(self.x), GP.ptr_arg(self.ffn_norm[l]), GP.ptr_arg(self.h),
+                              ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
+                gate_in, up_in, gu_pre = self.h, self.h, False
             if input_hook is not None and variant == "q8":
                 input_hook(l, "gate", self.h, T, FFN, HIDDEN)
-            self.proj(variant, l, "gate", self.h, self.gate_f32, T, FFN, HIDDEN)
+            self.proj(variant, l, "gate", gate_in, self.gate_f32, T, FFN, HIDDEN, pre_scaled=gu_pre)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "gate", self.h, self.gate_f32, T, FFN, HIDDEN))
             if input_hook is not None and variant == "q8":
                 input_hook(l, "up", self.h, T, FFN, HIDDEN)
-            self.proj(variant, l, "up", self.h, self.up_f32, T, FFN, HIDDEN)
+            self.proj(variant, l, "up", up_in, self.up_f32, T, FFN, HIDDEN, pre_scaled=gu_pre)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "up", self.h, self.up_f32, T, FFN, HIDDEN))
-            self.klaunch("eval_silu_mul_kernel", min((T * FFN + 255) // 256, 65535), 256,
-                         [GP.ptr_arg(self.gate_f32), GP.ptr_arg(self.up_f32), GP.ptr_arg(self.act),
-                          ctypes.c_uint64(T * FFN)])
+            d_scale = self.w4_inv_scale[l]["down"] if fused else 0
+            if d_scale:
+                self.klaunch("eval_silu_mul_scale_kernel", min((T * FFN + 255) // 256, 65535), 256,
+                             [GP.ptr_arg(self.gate_f32), GP.ptr_arg(self.up_f32), GP.ptr_arg(d_scale),
+                              GP.ptr_arg(self.act), ctypes.c_uint64(T * FFN), ctypes.c_uint64(FFN - 1)])
+                down_pre = True
+            else:
+                self.klaunch("eval_silu_mul_kernel", min((T * FFN + 255) // 256, 65535), 256,
+                             [GP.ptr_arg(self.gate_f32), GP.ptr_arg(self.up_f32), GP.ptr_arg(self.act),
+                              ctypes.c_uint64(T * FFN)])
+                down_pre = False
             if input_hook is not None and variant == "q8":
                 input_hook(l, "down", self.act, T, HIDDEN, FFN)
-            self.proj(variant, l, "down", self.act, self.down_f32, T, HIDDEN, FFN)
+            self.proj(variant, l, "down", self.act, self.down_f32, T, HIDDEN, FFN, pre_scaled=down_pre)
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "down", self.act, self.down_f32, T, HIDDEN, FFN))
             self.klaunch("eval_residual_add_kernel", min((T * HIDDEN + 255) // 256, 65535), 256,

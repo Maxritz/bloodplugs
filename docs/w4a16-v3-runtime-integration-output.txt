@@ -1,0 +1,27 @@
+W4A16 v3 AWQ scaling fusion verification and full-model forward benchmark
+started 2026-12-27T21:25:54Z
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 18.9s (logits buffers 2 x 1.05 GB)
+canonical vs fused logits on one 2048-token window: max_abs_diff=0, non_equal_entries=0/262668288, bit_exact=True
+WikiText-2 valid quality equality: canonical PPL=10.962317 KL=0.031842 top1=90.987% | fused PPL=10.962317 KL=0.031842 top1=90.987% | exact=True
+W4 full forward M=1: canonical=61.6498 ms fused=61.2881 ms saved=361.7 us (1.006x) canonical_var=13.1% fused_var=6.0%
+W4 full forward M=8: canonical=73.5601 ms fused=72.5715 ms saved=988.6 us (1.014x) canonical_var=11.0% fused_var=13.5%
+W4 full forward M=128: canonical=83.5911 ms fused=84.5254 ms saved=-934.3 us (0.989x) canonical_var=23.1% fused_var=34.3%
+W4 full forward M=512: canonical=164.8602 ms fused=163.0510 ms saved=1809.2 us (1.011x) canonical_var=7.2% fused_var=1.9%
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v3-runtime-integration.json; done in 93.6s

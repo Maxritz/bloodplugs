@@ -1,0 +1,296 @@
+{
+  "format": "bloodplugs.w4a16-plugin-integration-report",
+  "schema_version": 1,
+  "phase": "W4A16 Quality Optimisation v3 stage 4: experimental AWQ format/loader/APIs",
+  "created_utc": "2026-12-27T21:25:41Z",
+  "candidate": "combined-kl-g32",
+  "archive": {
+    "path": "build/w4a16_v3_frozen/combined-kl-g32.w4awq",
+    "bytes": 608745072,
+    "sha256": "b6ce88614566e4c8556b997bbcd508fab265a77b8ccf0f21c0e326ba40a567c2",
+    "n_tensors": 80,
+    "loader_sha256_verified": true
+  },
+  "numerical_verification": {
+    "gemm_tensors_checked": 80,
+    "gemv_tensors_checked": 5,
+    "max_abs_diff_awq_vs_old_w4_prescaled": 0.0,
+    "passed": true,
+    "method": "new fused AWQ kernel vs unchanged W4A16 kernel on fp16 pre-scaled activations, all 80 frozen tensors M=8 GEMM + layer0 M=1 GEMV"
+  },
+  "experimental_api": {
+    "module": "kernels/w4a16_awq.hip -> build/w4a16_awq_gfx1031.hsaco -> src/w4a16_awq_blob.blood (separate from production w4a16_blob.blood)",
+    "feature_flag": "bloodplugs_set_w4a16_awq_enabled (default 0; separate from production W4A16 flag)",
+    "selector": "bloodplugs_w4a16_awq_select_kernel returns 14 (GEMM)/15 (GEMV); production bloodplugs_w4a16_select_kernel unchanged (12/13)",
+    "host_api": [
+      "bloodplugs_gemm_w4a16_awq",
+      "bloodplugs_gemm_w4a16_awq_ex"
+    ],
+    "device_api": [
+      "bloodplugs_dev_gemm_w4a16_awq",
+      "bloodplugs_dev_gemm_w4a16_awq_ex"
+    ],
+    "format": "experimental .w4awq v1 archive: packed 4-bit + transposed fp16 scales/zeros + fp16 inv_scale per input channel; loader tools/w4awq_format.py; exporter tools/export_w4a16_awq.py",
+    "fused_scaling": "kernel multiplies activation pairs by inv_scale during A staging (GEMM) / X staging (GEMV); no separate activation-scale kernel; fp16 rounding matches separate path"
+  },
+  "projection_benchmark": {
+    "1": {
+      "m": 1,
+      "projections": {
+        "qkv": {
+          "old_w4_ms": 0.07464200258255005,
+          "awq_fused_ms": 0.07307599782943726,
+          "separate_scale_ms": 0.007875499874353408,
+          "separate_scale_plus_old_w4_ms": 0.07416700124740601,
+          "old_var_pct": 14.106661023648778,
+          "awq_var_pct": 10.370022539750428,
+          "sep_var_pct": 15.349142074704833
+        },
+        "o": {
+          "old_w4_ms": 0.05691099762916565,
+          "awq_fused_ms": 0.06289950013160706,
+          "separate_scale_ms": 0.008003500103950501,
+          "separate_scale_plus_old_w4_ms": 0.06370949745178223,
+          "old_var_pct": 6.41878718875553,
+          "awq_var_pct": 7.932503125952059,
+          "sep_var_pct": 11.118435578574719
+        },
+        "gate": {
+          "old_w4_ms": 0.1253200054168701,
+          "awq_fused_ms": 0.13035099506378173,
+          "separate_scale_ms": 0.008327999711036682,
+          "separate_scale_plus_old_w4_ms": 0.13831199407577516,
+          "old_var_pct": 25.98587371882361,
+          "awq_var_pct": 12.536542146723878,
+          "sep_var_pct": 11.168597049020061
+        },
+        "up": {
+          "old_w4_ms": 0.1375499963760376,
+          "awq_fused_ms": 0.1301419973373413,
+          "separate_scale_ms": 0.011036500334739685,
+          "separate_scale_plus_old_w4_ms": 0.14511749744415284,
+          "old_var_pct": 13.490730621664973,
+          "awq_var_pct": 7.226331676666561,
+          "sep_var_pct": 28.333937659498165
+        },
+        "down": {
+          "old_w4_ms": 0.15124249458312988,
+          "awq_fused_ms": 0.1486994981765747,
+          "separate_scale_ms": 0.010474000126123428,
+          "separate_scale_plus_old_w4_ms": 0.141518497467041,
+          "old_var_pct": 47.96435603295936,
+          "awq_var_pct": 14.305700147300527,
+          "sep_var_pct": 9.349663966402717
+        }
+      },
+      "totals_ms": {
+        "old_w4_prescaled_layer5": 0.5456654965877533,
+        "separate_scale_plus_old_w4_layer5": 0.5628244876861572,
+        "awq_fused_layer5": 0.545167988538742,
+        "separate_scale_only_layer5": 0.045717500150203705,
+        "awq_fused_vs_old_prescaled_ratio": 0.9990882545220059,
+        "awq_fused_vs_separate_ratio": 0.9686287652123964,
+        "old_w4_prescaled_16layers": 8.730647945404053,
+        "separate_scale_plus_old_w4_16layers": 9.005191802978516,
+        "awq_fused_16layers": 8.722687816619873
+      }
+    },
+    "8": {
+      "m": 8,
+      "projections": {
+        "qkv": {
+          "old_w4_ms": 0.13847650289535524,
+          "awq_fused_ms": 0.13679850101470947,
+          "separate_scale_ms": 0.010841000080108642,
+          "separate_scale_plus_old_w4_ms": 0.1409345030784607,
+          "old_var_pct": 13.523227072142289,
+          "awq_var_pct": 6.734718953177595,
+          "sep_var_pct": 9.504769868630355
+        },
+        "o": {
+          "old_w4_ms": 0.1166254997253418,
+          "awq_fused_ms": 0.1158905029296875,
+          "separate_scale_ms": 0.008211000263690949,
+          "separate_scale_plus_old_w4_ms": 0.11870399713516236,
+          "old_var_pct": 24.002898421548014,
+          "awq_var_pct": 9.420537771560232,
+          "sep_var_pct": 6.453444213989841
+        },
+        "gate": {
+          "old_w4_ms": 0.24002299308776856,
+          "awq_fused_ms": 0.24114298820495605,
+          "separate_scale_ms": 0.011234000325202942,
+          "separate_scale_plus_old_w4_ms": 0.236334490776062,
+          "old_var_pct": 5.126591117732323,
+          "awq_var_pct": 3.92547361302398,
+          "sep_var_pct": 4.943835549690516
+        },
+        "up": {
+          "old_w4_ms": 0.2338629961013794,
+          "awq_fused_ms": 0.23502099514007568,
+          "separate_scale_ms": 0.01145000010728836,
+          "separate_scale_plus_old_w4_ms": 0.2410944938659668,
+          "old_var_pct": 6.226513099039907,
+          "awq_var_pct": 4.904461021791028,
+          "sep_var_pct": 5.124751835301308
+        },
+        "down": {
+          "old_w4_ms": 0.30554349422454835,
+          "awq_fused_ms": 0.3015229940414429,
+          "separate_scale_ms": 0.011584500223398209,
+          "separate_scale_plus_old_w4_ms": 0.304023003578186,
+          "old_var_pct": 4.460086881252389,
+          "awq_var_pct": 5.013548496215349,
+          "sep_var_pct": 7.771787005743325
+        }
+      },
+      "totals_ms": {
+        "old_w4_prescaled_layer5": 1.0345314860343933,
+        "separate_scale_plus_old_w4_layer5": 1.041090488433838,
+        "awq_fused_layer5": 1.0303759813308715,
+        "separate_scale_only_layer5": 0.0533205009996891,
+        "awq_fused_vs_old_prescaled_ratio": 0.9959832013238661,
+        "awq_fused_vs_separate_ratio": 0.9897083805663379,
+        "old_w4_prescaled_16layers": 16.552503776550292,
+        "separate_scale_plus_old_w4_16layers": 16.657447814941406,
+        "awq_fused_16layers": 16.486015701293944
+      }
+    },
+    "128": {
+      "m": 128,
+      "projections": {
+        "qkv": {
+          "old_w4_ms": 0.18578000068664552,
+          "awq_fused_ms": 0.19198800325393678,
+          "separate_scale_ms": 0.015211999416351318,
+          "separate_scale_plus_old_w4_ms": 0.18928799629211426,
+          "old_var_pct": 20.583481280843433,
+          "awq_var_pct": 18.603238063222257,
+          "sep_var_pct": 5.548161969661355
+        },
+        "o": {
+          "old_w4_ms": 0.15819599628448486,
+          "awq_fused_ms": 0.164520001411438,
+          "separate_scale_ms": 0.013741999864578247,
+          "separate_scale_plus_old_w4_ms": 0.1624959945678711,
+          "old_var_pct": 5.766266112311868,
+          "awq_var_pct": 3.5533671696807887,
+          "sep_var_pct": 5.550902814376948
+        },
+        "gate": {
+          "old_w4_ms": 0.3890500068664551,
+          "awq_fused_ms": 0.4012199878692627,
+          "separate_scale_ms": 0.013378000259399414,
+          "separate_scale_plus_old_w4_ms": 0.3805799961090088,
+          "old_var_pct": 21.217322774811038,
+          "awq_var_pct": 9.530432686771032,
+          "sep_var_pct": 24.28871915133059
+        },
+        "up": {
+          "old_w4_ms": 0.37170798778533937,
+          "awq_fused_ms": 0.3968139886856079,
+          "separate_scale_ms": 0.014837999641895295,
+          "separate_scale_plus_old_w4_ms": 0.3795399904251099,
+          "old_var_pct": 7.509119458995799,
+          "awq_var_pct": 3.1460649853982807,
+          "sep_var_pct": 3.480525641556382
+        },
+        "down": {
+          "old_w4_ms": 0.4786139965057373,
+          "awq_fused_ms": 0.49080600738525393,
+          "separate_scale_ms": 0.024758000671863557,
+          "separate_scale_plus_old_w4_ms": 0.48792600631713867,
+          "old_var_pct": 1.3681120042386035,
+          "awq_var_pct": 2.30600601499201,
+          "sep_var_pct": 4.545357706534537
+        }
+      },
+      "totals_ms": {
+        "old_w4_prescaled_layer5": 1.5833479881286623,
+        "separate_scale_plus_old_w4_layer5": 1.5998299837112429,
+        "awq_fused_layer5": 1.6453479886054994,
+        "separate_scale_only_layer5": 0.08192799985408783,
+        "awq_fused_vs_old_prescaled_ratio": 1.039157532609186,
+        "awq_fused_vs_separate_ratio": 1.0284517763498,
+        "old_w4_prescaled_16layers": 25.333567810058597,
+        "separate_scale_plus_old_w4_16layers": 25.597279739379886,
+        "awq_fused_16layers": 26.32556781768799
+      }
+    },
+    "512": {
+      "m": 512,
+      "projections": {
+        "qkv": {
+          "old_w4_ms": 0.5482950210571289,
+          "awq_fused_ms": 0.5587949752807617,
+          "separate_scale_ms": 0.019300000742077827,
+          "separate_scale_plus_old_w4_ms": 0.5504249930381775,
+          "old_var_pct": 9.124648434850217,
+          "awq_var_pct": 5.28101048061317,
+          "sep_var_pct": 4.336647427787606
+        },
+        "o": {
+          "old_w4_ms": 0.3900350034236908,
+          "awq_fused_ms": 0.4072349965572357,
+          "separate_scale_ms": 0.023800000548362732,
+          "separate_scale_plus_old_w4_ms": 0.3941049873828888,
+          "old_var_pct": 8.117225396054511,
+          "awq_var_pct": 9.816196506885449,
+          "sep_var_pct": 3.28719766357589
+        },
+        "gate": {
+          "old_w4_ms": 1.2968699932098389,
+          "awq_fused_ms": 1.3459750413894653,
+          "separate_scale_ms": 0.024250000715255737,
+          "separate_scale_plus_old_w4_ms": 1.3006800413131714,
+          "old_var_pct": 1.5548949924689313,
+          "awq_var_pct": 3.163506543391702,
+          "sep_var_pct": 1.3619780962056733
+        },
+        "up": {
+          "old_w4_ms": 1.2889699935913086,
+          "awq_fused_ms": 1.3444600105285645,
+          "separate_scale_ms": 0.022220000624656677,
+          "separate_scale_plus_old_w4_ms": 1.294350028038025,
+          "old_var_pct": 1.309187079150892,
+          "awq_var_pct": 1.0796187459146662,
+          "sep_var_pct": 2.410471002629908
+        },
+        "down": {
+          "old_w4_ms": 1.3201899528503418,
+          "awq_fused_ms": 1.3665399551391602,
+          "separate_scale_ms": 0.05824999883770943,
+          "separate_scale_plus_old_w4_ms": 1.3387099504470825,
+          "old_var_pct": 4.723187096620397,
+          "awq_var_pct": 2.0668969189508704,
+          "sep_var_pct": 9.300374811452235
+        }
+      },
+      "totals_ms": {
+        "old_w4_prescaled_layer5": 4.844359964132309,
+        "separate_scale_plus_old_w4_layer5": 4.878270000219345,
+        "awq_fused_layer5": 5.023004978895187,
+        "separate_scale_only_layer5": 0.1478200014680624,
+        "awq_fused_vs_old_prescaled_ratio": 1.0368769075967863,
+        "awq_fused_vs_separate_ratio": 1.0296693251233193,
+        "old_w4_prescaled_16layers": 77.50975942611694,
+        "separate_scale_plus_old_w4_16layers": 78.05232000350952,
+        "awq_fused_16layers": 80.368079662323
+      }
+    }
+  },
+  "production_unchanged": {
+    "int4_c8_blob": true,
+    "w4a16_blob": true,
+    "w4a16_selector": true,
+    "old_w4a16_api_default_flag": 0,
+    "new_awq_default_flag": 0,
+    "fallback": "existing W4A16 selector/APIs remain fallback; no W4A8/W4A4; no full-precision weight copies"
+  },
+  "provenance": {
+    "gpu": "AMD Radeon RX 6700 XT gfx1031",
+    "toolchain": "ROCm 10, AMD clang 24.0.0git; bloodplugs.dll; build/w4a16_awq_gfx1031.hsaco; kernels/w4a16.hip (production untouched); tests/w4a16_v3_plugin_bench.py",
+    "harness": "tests/w4a16_v3_plugin_bench.py",
+    "git_commit": "708cd21"
+  }
+}

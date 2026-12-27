@@ -1,0 +1,188 @@
+{
+  "format": "bloodplugs.w4a16-runtime-integration-report",
+  "schema_version": 1,
+  "phase": "W4A16 Quality Optimisation v3 stage 3: AWQ scaling fusion in evaluator runtime",
+  "created_utc": "2026-12-27T21:27:28Z",
+  "candidate": "combined-kl-g32",
+  "frozen_manifest_sha256": "c1c2728036e8e2fc03a9472650c8090f26a6312cc6c6c74665938214b464bee0",
+  "fusion": {
+    "qkv": "eval_rmsnorm_scale_kernel (RMSNorm output multiplied by qkv inv_scale; two fp16 rounding emulation)",
+    "gate_up": "eval_rmsnorm_dual_scale_kernel (single RMSNorm launch writes gate-scaled and up-scaled outputs)",
+    "o": "eval_store_head_scale_kernel (attention head store multiplies by o inv_scale)",
+    "down": "eval_silu_mul_scale_kernel (SiLU*gate output multiplied by down inv_scale)",
+    "separate_kernel": "eval_channel_scale_copy_kernel remains only for canonical reference/equivalence checks; fused forward launches zero separate scale kernels"
+  },
+  "logits_equivalence_one_window": {
+    "max_abs_diff": 0.0,
+    "non_equal_entries": 0,
+    "entries": 262668288,
+    "bit_exact": true
+  },
+  "quality_equivalence_wikitext2_valid": {
+    "canonical": {
+      "w4_ppl": 10.96231693106255,
+      "kl_mean": 0.03184244688506229,
+      "top1_agreement": 0.9098680996580362,
+      "eval_seconds": 19.337594270706177
+    },
+    "fused": {
+      "w4_ppl": 10.96231693106255,
+      "kl_mean": 0.03184244688506229,
+      "top1_agreement": 0.9098680996580362,
+      "eval_seconds": 19.30919051170349
+    },
+    "exact": true
+  },
+  "full_forward_performance": {
+    "1": {
+      "tokens": 1,
+      "canonical": {
+        "median_ms": 61.649810791015625,
+        "samples_ms": [
+          56.25020751953125,
+          55.73389892578125,
+          61.1423095703125,
+          61.649810791015625,
+          62.902862548828125,
+          61.7648193359375,
+          61.7565673828125,
+          63.78328247070313,
+          63.18314819335937,
+          61.627960205078125,
+          57.15745849609375
+        ],
+        "variance_pct": 13.05662327530604
+      },
+      "fused": {
+        "median_ms": 61.28814697265625,
+        "samples_ms": [
+          60.10595703125,
+          58.76682739257812,
+          61.789312744140624,
+          62.121978759765625,
+          61.43092041015625,
+          60.89859619140625,
+          62.359326171875,
+          59.91990966796875,
+          60.618719482421874,
+          61.28814697265625,
+          62.430914306640624
+        ],
+        "variance_pct": 5.978459286258461
+      },
+      "saved_ms": 0.361663818359375,
+      "saved_us": 361.663818359375,
+      "speedup": 1.005901040188419,
+      "scale_kernels_eliminated": 80,
+      "note": "full W4 forward GPU time via HIP events (16 layers + LM head; Q8 reference not included); canonical launches 80 separate channel-scale kernels per forward, fused launches 0"
+    },
+    "8": {
+      "tokens": 8,
+      "canonical": {
+        "median_ms": 73.56013793945313,
+        "samples_ms": [
+          73.56013793945313,
+          74.85115966796874,
+          74.65089721679688,
+          75.96709594726562,
+          75.23115844726563,
+          67.85621948242188,
+          68.76522216796874,
+          67.91045532226562,
+          69.94663696289062
+        ],
+        "variance_pct": 11.026184414607476
+      },
+      "fused": {
+        "median_ms": 72.57152099609375,
+        "samples_ms": [
+          72.57152099609375,
+          74.95491943359374,
+          74.95136108398438,
+          75.09755859375,
+          76.75789794921874,
+          71.81489868164063,
+          66.988720703125,
+          68.77340087890624,
+          70.706298828125
+        ],
+        "variance_pct": 13.461447565112469
+      },
+      "saved_ms": 0.988616943359375,
+      "saved_us": 988.616943359375,
+      "speedup": 1.0136226570669862,
+      "scale_kernels_eliminated": 80,
+      "note": "full W4 forward GPU time via HIP events (16 layers + LM head; Q8 reference not included); canonical launches 80 separate channel-scale kernels per forward, fused launches 0"
+    },
+    "128": {
+      "tokens": 128,
+      "canonical": {
+        "median_ms": 83.59110260009766,
+        "samples_ms": [
+          73.98169708251953,
+          74.21504974365234,
+          78.17390441894531,
+          84.9948959350586,
+          84.84710693359375,
+          93.26795196533203,
+          83.59110260009766
+        ],
+        "variance_pct": 23.072138400995286
+      },
+      "fused": {
+        "median_ms": 84.52539825439453,
+        "samples_ms": [
+          74.73055267333984,
+          74.16735076904297,
+          84.52539825439453,
+          85.5790023803711,
+          103.1666488647461,
+          82.11115264892578,
+          86.6487045288086
+        ],
+        "variance_pct": 34.308383864012654
+      },
+      "saved_ms": -0.934295654296875,
+      "saved_us": -934.295654296875,
+      "speedup": 0.9889465690361501,
+      "scale_kernels_eliminated": 80,
+      "note": "full W4 forward GPU time via HIP events (16 layers + LM head; Q8 reference not included); canonical launches 80 separate channel-scale kernels per forward, fused launches 0"
+    },
+    "512": {
+      "tokens": 512,
+      "canonical": {
+        "median_ms": 164.86019897460938,
+        "samples_ms": [
+          164.86019897460938,
+          172.298095703125,
+          175.47581481933594,
+          163.8907928466797,
+          163.5318145751953
+        ],
+        "variance_pct": 7.244926500410301
+      },
+      "fused": {
+        "median_ms": 163.05101013183594,
+        "samples_ms": [
+          163.05101013183594,
+          162.27369689941406,
+          165.38861083984375,
+          164.35049438476562,
+          162.62449645996094
+        ],
+        "variance_pct": 1.9103922986500383
+      },
+      "saved_ms": 1.8091888427734375,
+      "saved_us": 1809.1888427734375,
+      "speedup": 1.0110958456578134,
+      "scale_kernels_eliminated": 80,
+      "note": "full W4 forward GPU time via HIP events (16 layers + LM head; Q8 reference not included); canonical launches 80 separate channel-scale kernels per forward, fused launches 0"
+    }
+  },
+  "provenance": {
+    "gpu": "AMD Radeon RX 6700 XT gfx1031",
+    "toolchain": "ROCm 10, AMD clang 24.0.0git; bloodplugs.dll; kernels/w4a16_eval_ops.hip; tests/w4a16_v3_runtime_bench.py",
+    "harness": "tests/w4a16_v3_runtime_bench.py",
+    "git_commit": "708cd21"
+  }
+}

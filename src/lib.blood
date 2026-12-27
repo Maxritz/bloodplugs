@@ -37,6 +37,10 @@ pub const KERNEL_W4A16_GEMV: u32 = 13
 /// Selector return values (identical to the bridge kernel ids).
 pub const W4_PATH_GEMM: i32 = 12
 pub const W4_PATH_GEMV: i32 = 13
+pub const KERNEL_W4A16_AWQ_GEMM: u32 = 14
+pub const KERNEL_W4A16_AWQ_GEMV: u32 = 15
+pub const W4_AWQ_PATH_GEMM: i32 = 14
+pub const W4_AWQ_PATH_GEMV: i32 = 15
 
 /// W4A16 flags (docs/W4A16-SPEC.md): bits 0-1 = quantisation mode,
 /// bit 2 = metadata layout (0 = transposed [K/32,N] -> GEMM path,
@@ -357,6 +361,224 @@ fn launch_w4a16(da: u64, dw: u64, dsc: u64, dz: u64, dc: u64,
         return launch_w4_gemm(da, dw, dsc, dz, dc, m, n, k, group_m, flags)
     }
     sel
+}
+
+// ---------------------------------------------------------------------------
+// Experimental W4A16+AWQ C ABI (separate format/module; production fallback)
+// ---------------------------------------------------------------------------
+fn ensure_ready_w4_awq() -> i32 needs { Bridge } {
+    if Bridge.bp_bridge_get_w4a16_awq_enabled() == 0 { return ERR_ARGS }
+    let rc = ensure_ready()
+    if rc != 0 { return rc }
+    let lrc = Bridge.bp_bridge_load_w4a16_awq(HSACO_W4A16_AWQ_GFX1031)
+    if lrc != 0 { return ERR_LOAD }
+    0
+}
+
+fn select_w4_awq_kernel(m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    let sel = select_w4_kernel(m, n, k, group_size, flags)
+    if sel == W4_PATH_GEMV { W4_AWQ_PATH_GEMV }
+    else if sel == W4_PATH_GEMM { W4_AWQ_PATH_GEMM }
+    else { sel }
+}
+
+fn launch_w4_awq_gemv(da: u64, dw: u64, dsc: u64, dz: u64, ds: u64, dc: u64,
+                      m: u64, n: u64, k: u64, flags: u64) -> i32 needs { Bridge } {
+    let lds = w4_gemv_lds(m, k)
+    if lds > 65536 { return ERR_ARGS }
+    let blocks = (n + 3) / 4
+    let gx = if blocks > 256 { 256 } else { blocks }
+    let args: [u64; 10] = [da, dw, dsc, dz, ds, dc, m, n, k, flags]
+    let rc = Bridge.bp_bridge_launch(KERNEL_W4A16_AWQ_GEMV, gx.to_u32(), 1, 1, BLOCK_THREADS, 1, 1, lds.to_u32(), args)
+    if rc != 0 { return ERR_LAUNCH }
+    0
+}
+
+fn launch_w4_awq_gemm(da: u64, dw: u64, dsc: u64, dz: u64, ds: u64, dc: u64,
+                      m: u64, n: u64, k: u64, group_m: u64, flags: u64) -> i32 needs { Bridge } {
+    let gm = effective_group_m(m, n, group_m)
+    let gx = ((n + TILE_N - 1) / TILE_N).to_u32()
+    let gy = ((m + TILE_M - 1) / TILE_M).to_u32()
+    let args: [u64; 11] = [da, dw, dsc, dz, ds, dc, m, n, k, gm, flags]
+    let rc = Bridge.bp_bridge_launch(KERNEL_W4A16_AWQ_GEMM, gx, gy, 1, BLOCK_THREADS, 1, 1, 0, args)
+    if rc != 0 { return ERR_LAUNCH }
+    0
+}
+
+fn launch_w4a16_awq(da: u64, dw: u64, dsc: u64, dz: u64, ds: u64, dc: u64,
+                    m: u64, n: u64, k: u64, group_m: u64, group_size: u64,
+                    flags: u64) -> i32 needs { Bridge } {
+    let sel = select_w4_awq_kernel(m, n, k, group_size, flags)
+    if sel == W4_AWQ_PATH_GEMV {
+        return launch_w4_awq_gemv(da, dw, dsc, dz, ds, dc, m, n, k, flags)
+    }
+    if sel == W4_AWQ_PATH_GEMM {
+        return launch_w4_awq_gemm(da, dw, dsc, dz, ds, dc, m, n, k, group_m, flags)
+    }
+    sel
+}
+
+fn validate_w4_awq_lengths(a_len: u64, w_len: u64, sc_len: u64, zr_len: u64, inv_len: u64,
+                           c_len: u64, m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    let d = validate_w4_lengths(a_len, w_len, sc_len, zr_len, c_len, m, n, k, group_size, flags)
+    if d != 0 { return d }
+    if inv_len != k { return ERR_LENGTH }
+    OK
+}
+
+/// Enable/disable the experimental W4A16+AWQ C ABI (default disabled). Returns old value.
+@export("bloodplugs_set_w4a16_awq_enabled")
+pub fn set_w4a16_awq_enabled(v: u64) -> u64 {
+    provide { Bridge } {
+        let old = Bridge.bp_bridge_get_w4a16_awq_enabled()
+        Bridge.bp_bridge_set_w4a16_awq_enabled(v)
+        old
+    }
+}
+
+/// Pure experimental W4A16+AWQ kernel query: returns 15 (GEMV), 14 (GEMM), or negative.
+/// Uses the same shape/layout policy as the production selector; production
+/// `bloodplugs_w4a16_select_kernel` remains unchanged.
+@export("bloodplugs_w4a16_awq_select_kernel")
+pub fn w4a16_awq_select_kernel(m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    select_w4_awq_kernel(m, n, k, group_size, flags)
+}
+
+fn run_w4_awq_copy(da: u64, dw: u64, dsc: u64, dz: u64, ds: u64, dc: u64,
+                   a: [f16], w: [u8], scales: [f16], zeros: [f16], inv_scale: [f16], mut c: [f32],
+                   m: u64, n: u64, k: u64, group_m: u64, group_size: u64, flags: u64) -> i32 needs { Bridge } {
+    let w0 = Bridge.bp_bridge_write_f16(da, a)
+    if w0 != 0 { return ERR_COPY }
+    let w1 = Bridge.bp_bridge_write_u8(dw, w)
+    if w1 != 0 { return ERR_COPY }
+    let w2 = Bridge.bp_bridge_write_f16(dsc, scales)
+    if w2 != 0 { return ERR_COPY }
+    let w3 = Bridge.bp_bridge_write_f16(dz, zeros)
+    if w3 != 0 { return ERR_COPY }
+    let w4 = Bridge.bp_bridge_write_f16(ds, inv_scale)
+    if w4 != 0 { return ERR_COPY }
+    let l = launch_w4a16_awq(da, dw, dsc, dz, ds, dc, m, n, k, group_m, group_size, flags)
+    if l != 0 { return l }
+    let s = Bridge.bp_bridge_sync()
+    if s != 0 { return ERR_SYNC }
+    let r = Bridge.bp_bridge_read_f32(mut c, dc)
+    if r != 0 { return ERR_COPY }
+    0
+}
+
+fn gemm_w4a16_awq_host(a: [f16], w: [u8], scales: [f16], zeros: [f16], inv_scale: [f16],
+                       mut c: [f32], m: u64, n: u64, k: u64, group_m: u64,
+                       group_size: u64, flags: u64) -> i32 needs { Bridge } {
+    let v = validate_w4_awq_lengths(a.len(), w.len(), scales.len(), zeros.len(), inv_scale.len(),
+                                    c.len(), m, n, k, group_size, flags)
+    if v != 0 { return v }
+    if m == 0 || n == 0 { return 0 }
+    let sel = select_w4_awq_kernel(m, n, k, group_size, flags)
+    if sel != W4_AWQ_PATH_GEMV && sel != W4_AWQ_PATH_GEMM { return sel }
+    let init = ensure_ready_w4_awq()
+    if init != 0 { return init }
+    let ng = k / 32
+    let da = Bridge.bp_bridge_alloc(m * k * 2)
+    if da == 0 { return ERR_OOM }
+    let dw = Bridge.bp_bridge_alloc(n * (k / 2))
+    if dw == 0 {
+        let _ = Bridge.bp_bridge_free(da)
+        return ERR_OOM
+    }
+    let dsc = Bridge.bp_bridge_alloc(n * ng * 2)
+    if dsc == 0 {
+        let _ = Bridge.bp_bridge_free(da)
+        let _ = Bridge.bp_bridge_free(dw)
+        return ERR_OOM
+    }
+    let dz = Bridge.bp_bridge_alloc(n * ng * 2)
+    if dz == 0 {
+        let _ = Bridge.bp_bridge_free(da)
+        let _ = Bridge.bp_bridge_free(dw)
+        let _ = Bridge.bp_bridge_free(dsc)
+        return ERR_OOM
+    }
+    let ds = Bridge.bp_bridge_alloc(k * 2)
+    if ds == 0 {
+        let _ = Bridge.bp_bridge_free(da)
+        let _ = Bridge.bp_bridge_free(dw)
+        let _ = Bridge.bp_bridge_free(dsc)
+        let _ = Bridge.bp_bridge_free(dz)
+        return ERR_OOM
+    }
+    let dc = Bridge.bp_bridge_alloc(m * n * 4)
+    if dc == 0 {
+        let _ = Bridge.bp_bridge_free(da)
+        let _ = Bridge.bp_bridge_free(dw)
+        let _ = Bridge.bp_bridge_free(dsc)
+        let _ = Bridge.bp_bridge_free(dz)
+        let _ = Bridge.bp_bridge_free(ds)
+        return ERR_OOM
+    }
+    let code = run_w4_awq_copy(da, dw, dsc, dz, ds, dc, a, w, scales, zeros, inv_scale, mut c,
+                               m, n, k, group_m, group_size, flags)
+    let _ = Bridge.bp_bridge_free(da)
+    let _ = Bridge.bp_bridge_free(dw)
+    let _ = Bridge.bp_bridge_free(dsc)
+    let _ = Bridge.bp_bridge_free(dz)
+    let _ = Bridge.bp_bridge_free(ds)
+    let _ = Bridge.bp_bridge_free(dc)
+    code
+}
+
+/// Experimental W4A16+AWQ host API: C[m,n] = (A_fp16[m,k] * inv_scale[k]) @ dequant(W)^T.
+/// inv_scale is fp16 length K; scaling is fused into activation staging (no separate scale kernel).
+/// Requires bloodplugs_set_w4a16_awq_enabled(1). Existing W4A16 symmetric/mode APIs are unchanged.
+@export("bloodplugs_gemm_w4a16_awq")
+pub fn gemm_w4a16_awq(a: [f16], w: [u8], scales: [f16], zeros: [f16], inv_scale: [f16],
+                      mut c: [f32], m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    provide { Bridge } {
+        gemm_w4a16_awq_host(a, w, scales, zeros, inv_scale, mut c, m, n, k, 0, group_size, flags)
+    }
+}
+
+@export("bloodplugs_gemm_w4a16_awq_ex")
+pub fn gemm_w4a16_awq_ex(a: [f16], w: [u8], scales: [f16], zeros: [f16], inv_scale: [f16],
+                         mut c: [f32], m: u64, n: u64, k: u64, group_size: u64, flags: u64,
+                         group_m: u64) -> i32 {
+    provide { Bridge } {
+        gemm_w4a16_awq_host(a, w, scales, zeros, inv_scale, mut c, m, n, k, group_m, group_size, flags)
+    }
+}
+
+fn dev_gemm_w4a16_awq_impl(a: u64, w: u64, sc: u64, zr: u64, ds: u64, c: u64,
+                           m: u64, n: u64, k: u64, group_m: u64,
+                           group_size: u64, flags: u64) -> i32 needs { Bridge } {
+    let v = validate_w4_shape(m, n, k, group_size, flags)
+    if v != 0 { return v }
+    if m == 0 || n == 0 { return 0 }
+    if a == 0 || w == 0 || sc == 0 || zr == 0 || ds == 0 || c == 0 { return ERR_ARGS }
+    if (a & 15) != 0 || (w & 15) != 0 || (sc & 1) != 0 || (zr & 1) != 0 || (ds & 15) != 0 || (c & 3) != 0 {
+        return ERR_ARGS
+    }
+    let sel = select_w4_awq_kernel(m, n, k, group_size, flags)
+    if sel != W4_AWQ_PATH_GEMV && sel != W4_AWQ_PATH_GEMM { return sel }
+    let init = ensure_ready_w4_awq()
+    if init != 0 { return init }
+    launch_w4a16_awq(a, w, sc, zr, ds, c, m, n, k, group_m, group_size, flags)
+}
+
+/// Device-resident experimental W4A16+AWQ API (no host copies).
+@export("bloodplugs_dev_gemm_w4a16_awq")
+pub fn dev_gemm_w4a16_awq(a: u64, w: u64, sc: u64, zr: u64, ds: u64, c: u64,
+                          m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    provide { Bridge } {
+        dev_gemm_w4a16_awq_impl(a, w, sc, zr, ds, c, m, n, k, 0, group_size, flags)
+    }
+}
+
+@export("bloodplugs_dev_gemm_w4a16_awq_ex")
+pub fn dev_gemm_w4a16_awq_ex(a: u64, w: u64, sc: u64, zr: u64, ds: u64, c: u64,
+                             m: u64, n: u64, k: u64, group_size: u64, flags: u64,
+                             group_m: u64) -> i32 {
+    provide { Bridge } {
+        dev_gemm_w4a16_awq_impl(a, w, sc, zr, ds, c, m, n, k, group_m, group_size, flags)
+    }
 }
 
 /// Enable/disable the W4A16 C ABI (default disabled; opt-in feature flag).

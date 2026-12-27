@@ -1,0 +1,9 @@
+W4A16 v3 experimental plugin integration validation and projection benchmark
+started 2026-12-27T21:25:38Z
+loaded combined-kl-g32.w4awq: 80 tensors, 608745072 bytes, sha256 b6ce88614566e4c8… (payload SHA-256 verified)
+frozen archive numerical verification: 80 GEMM tensors + 5 layer0 GEMV projections, max |AWQ - oldW4(pre-scaled)| = 0, all_pass=True (0.2s)
+M=1: layer5 oldW4(pre)=0.5457 ms +separateScale=0.0457 -> total=0.5628 ms | AWQ fused=0.5452 ms | fused vs separate 0.969x, vs old pre-scaled 0.999x
+M=8: layer5 oldW4(pre)=1.0345 ms +separateScale=0.0533 -> total=1.0411 ms | AWQ fused=1.0304 ms | fused vs separate 0.990x, vs old pre-scaled 0.996x
+M=128: layer5 oldW4(pre)=1.5833 ms +separateScale=0.0819 -> total=1.5998 ms | AWQ fused=1.6453 ms | fused vs separate 1.028x, vs old pre-scaled 1.039x
+M=512: layer5 oldW4(pre)=4.8444 ms +separateScale=0.1478 -> total=4.8783 ms | AWQ fused=5.0230 ms | fused vs separate 1.030x, vs old pre-scaled 1.037x
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v3-plugin-integration.json; done in 3.5s

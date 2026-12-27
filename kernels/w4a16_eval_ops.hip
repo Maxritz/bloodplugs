@@ -70,6 +70,89 @@ extern "C" __global__ void eval_rope_pack_qk_kernel(const float* qkv, const floa
     }
 }
 
+// AWQ fusion helpers (evaluator-only; emulate the two fp16 roundings of the
+// separate RMSNorm -> channel-scale path bit-for-bit).
+extern "C" __global__ void eval_rmsnorm_scale_kernel(const __half* x, const float* w,
+                                                     const __half* scale, __half* y,
+                                                     uint64_t T, uint64_t H, float eps) {
+    const uint64_t t = blockIdx.x;
+    if (t >= T) return;
+    const __half* xr = x + t * H;
+    __half* yr = y + t * H;
+    float s = 0.0f;
+    for (uint64_t i = threadIdx.x; i < H; i += blockDim.x) {
+        float v = __half2float(xr[i]);
+        s += v * v;
+    }
+    __shared__ float sh[256];
+    sh[threadIdx.x] = s;
+    __syncthreads();
+    for (int off = blockDim.x / 2; off > 0; off >>= 1) {
+        if (threadIdx.x < off) sh[threadIdx.x] += sh[threadIdx.x + off];
+        __syncthreads();
+    }
+    float inv = rsqrtf(sh[0] / (float)H + eps);
+    for (uint64_t i = threadIdx.x; i < H; i += blockDim.x) {
+        float h = __half2float(__float2half(__half2float(xr[i]) * inv * w[i]));
+        yr[i] = __float2half(h * __half2float(scale[i]));
+    }
+}
+
+extern "C" __global__ void eval_rmsnorm_dual_scale_kernel(const __half* x, const float* w,
+                                                          const __half* scale_a,
+                                                          const __half* scale_b,
+                                                          __half* ya, __half* yb,
+                                                          uint64_t T, uint64_t H, float eps) {
+    const uint64_t t = blockIdx.x;
+    if (t >= T) return;
+    const __half* xr = x + t * H;
+    __half* yar = ya + t * H;
+    __half* ybr = yb + t * H;
+    float s = 0.0f;
+    for (uint64_t i = threadIdx.x; i < H; i += blockDim.x) {
+        float v = __half2float(xr[i]);
+        s += v * v;
+    }
+    __shared__ float sh[256];
+    sh[threadIdx.x] = s;
+    __syncthreads();
+    for (int off = blockDim.x / 2; off > 0; off >>= 1) {
+        if (threadIdx.x < off) sh[threadIdx.x] += sh[threadIdx.x + off];
+        __syncthreads();
+    }
+    float inv = rsqrtf(sh[0] / (float)H + eps);
+    for (uint64_t i = threadIdx.x; i < H; i += blockDim.x) {
+        float h = __half2float(__float2half(__half2float(xr[i]) * inv * w[i]));
+        yar[i] = __float2half(h * __half2float(scale_a[i]));
+        ybr[i] = __float2half(h * __half2float(scale_b[i]));
+    }
+}
+
+extern "C" __global__ void eval_store_head_scale_kernel(const float* head, const __half* scale,
+                                                        __half* attn, uint64_t T,
+                                                        uint64_t col, uint64_t H, uint64_t D) {
+    const uint64_t n = T * D;
+    for (uint64_t idx = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; idx < n;
+         idx += (uint64_t)gridDim.x * blockDim.x) {
+        const uint64_t t = idx / D;
+        const uint64_t d = idx % D;
+        float h = __half2float(__float2half(head[idx]));
+        attn[t * H + col + d] = __float2half(h * __half2float(scale[col + d]));
+    }
+}
+
+extern "C" __global__ void eval_silu_mul_scale_kernel(const float* gate, const float* up,
+                                                      const __half* scale, __half* act,
+                                                      uint64_t n, uint64_t k_mask) {
+    for (uint64_t i = (uint64_t)blockIdx.x * blockDim.x + threadIdx.x; i < n;
+         i += (uint64_t)gridDim.x * blockDim.x) {
+        float g = gate[i];
+        float s = g / (1.0f + expf(-g));
+        float h = __half2float(__float2half(s * up[i]));
+        act[i] = __float2half(h * __half2float(scale[i & k_mask]));
+    }
+}
+
 // qkv FP32 [T, (Hq+2Hkv)*D] -> vt FP16 [Hkv, D, T] (V transposed per KV head).
 extern "C" __global__ void eval_v_transpose_kernel(const float* qkv, __half* vt,
                                                     uint64_t T, uint64_t Hq, uint64_t Hkv, uint64_t D) {

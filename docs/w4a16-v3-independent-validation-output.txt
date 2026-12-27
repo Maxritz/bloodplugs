@@ -1,0 +1,35 @@
+W4A16 v3 independent validation of frozen combined-kl-g32 (native HIP/Blood, no torch)
+started 2026-12-27T21:18:40Z
+manifest=w4a16-v3-frozen-candidate.json candidate=combined-kl-g32 artifact=C:\Users\rr\Desktop\sources\bloodplugs\build\w4a16_v3_frozen\combined-kl-g32
+frozen artifact verified: 16 layers, combined digest f9e9ae946d3001a7…, bytes=609320896
+uploaded token_embd fp16 (128256x2048) in 2.5s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 25.4s (logits buffers 2 x 1.05 GB)
+[wikitext2-test] Q8 PPL=12.7604 W4 PPL=13.1270 (delta +2.87%) KL=0.03420 top1=90.34% top5set=50.98% tailKL=0.04593 tailTop1=86.05% hiddenL15=13.89% gate strict=False lenient=True (39.9s)
+[wikitext2-valid] Q8 PPL=10.6698 W4 PPL=10.9623 (delta +2.74%) KL=0.03184 top1=90.99% top5set=53.03% tailKL=0.04459 tailTop1=86.75% hiddenL15=14.21% gate strict=False lenient=True (40.2s)
+[ptb-test] Q8 PPL=22.9713 W4 PPL=23.7813 (delta +3.53%) KL=0.04901 top1=87.96% top5set=45.41% tailKL=0.06073 tailTop1=84.68% hiddenL15=16.62% gate strict=False lenient=False (39.5s)
+greedy sequences: {'prompts': 6, 'gen_tokens': 16, 'mean_matching_prefix': 7.833333333333333, 'mean_token_agreement': 0.4895833333333333, 'exact_matches': 2} (19.3s)
+  prompt 0: prefix=13/16 agree=81.2% first_div=13
+  prompt 1: prefix=2/16 agree=12.5% first_div=2
+  prompt 2: prefix=0/16 agree=0.0% first_div=0
+  prompt 3: prefix=16/16 agree=100.0% first_div=None
+  prompt 4: prefix=16/16 agree=100.0% first_div=None
+  prompt 5: prefix=0/16 agree=0.0% first_div=0
+frozen artifact reproduces v2 test result: PPL 13.12695 vs 13.12695 (rel 0.00e+00), KL 0.034204 vs 0.034204 (rel 0.00e+00), reproduced=True
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v3-independent-validation-report.json
+done in 176.5s
