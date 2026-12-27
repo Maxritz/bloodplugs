@@ -1,0 +1,648 @@
+/// SCMU kernel capability registry.
+///
+/// Static declarations of what each kernel can execute: arithmetic mode,
+/// execution strategy, layouts, dimensions, alignment, tile geometry,
+/// resources and architecture support. This is deliberately separate from
+/// measured performance profiles (docs/PERFORMANCE-PROFILE.md): capability
+/// never implies dispatch preference.
+///
+/// Kernel ids 0..13 match the bridge kernel ids (lib.blood / hip_bridge.c).
+/// Ids 14..19 are validated experimental kernels that live in isolated build
+/// products and are NOT embedded in the plugin; they carry status
+/// STATUS_EXPERIMENTAL without CAP_FLAG_EMBEDDED. All queries here are pure
+/// host metadata reads (no GPU initialisation or launches).
+namespace bloodplugs
+
+pub const REGISTRY_COUNT: u64 = 20
+
+/// Lifecycle / availability of a registry entry.
+pub const STATUS_PRODUCTION: u32 = 0
+pub const STATUS_OPT_IN: u32 = 1
+pub const STATUS_EXPERIMENTAL: u32 = 2
+
+/// Arithmetic contract of the kernel (docs/SCMU-REVISED-ARCHITECTURE.md §4).
+pub const ARITH_I4I4: u32 = 0
+pub const ARITH_I8I8: u32 = 1
+pub const ARITH_I16I16: u32 = 2
+pub const ARITH_F16F16: u32 = 3
+pub const ARITH_W4A16: u32 = 4
+
+/// Execution strategy class.
+pub const EXEC_GEMM: u32 = 0
+pub const EXEC_GEMV: u32 = 1
+pub const EXEC_BATCHED_GEMV: u32 = 2
+pub const EXEC_SMALL_M_GEMM: u32 = 3
+
+/// Accumulator type.
+pub const ACC_I32: u32 = 0
+pub const ACC_F32: u32 = 1
+
+/// Physical layout mask.
+///   bit 0: standard NT row-major operands (C[M,N] = A[M,K] @ B[N,K]^T)
+///   bit 1: W4A16 transposed metadata [K/32, N]
+///   bit 2: W4A16 row-major metadata [N, K/32]
+pub const LAYOUT_NT_ROW_MAJOR: u32 = 1
+pub const LAYOUT_W4_META_TRANSPOSED: u32 = 2
+pub const LAYOUT_W4_META_ROW: u32 = 4
+pub const LAYOUT_W4_META_BOTH: u32 = 6
+pub const LAYOUT_W4_BOTH: u32 = 7
+
+/// W4A16 quantisation-mode bitmask (bits 0/1/2 = unsigned/symmetric/signed-TC).
+pub const QUANT_MODES_W4A16: u32 = 7
+
+/// Architecture mask.
+pub const ARCH_GFX1031: u32 = 1
+
+/// Capability property flags.
+pub const CAP_FLAG_DETERMINISTIC: u32 = 1       // bit-identical repeat runs
+pub const CAP_FLAG_NO_ATOMICS: u32 = 2          // no atomics, no GDS/GWS
+pub const CAP_FLAG_RAGGED_MN: u32 = 4           // arbitrary ragged M and N
+pub const CAP_FLAG_EMBEDDED: u32 = 8            // code object embedded/loadable by the plugin
+pub const CAP_FLAG_FEATURE_FLAG: u32 = 16       // behind the W4A16 opt-in flag
+pub const CAP_FLAG_DISPATCHED: u32 = 32         // reachable by current production dispatch
+pub const CAP_FLAG_C16_WHEN_N4: u32 = 64        // C must be 16-byte aligned when N % 4 == 0
+
+/// Registry-specific error code (other validation errors are shared with lib.blood).
+pub const ERR_NOT_FOUND: i32 = -8
+
+priv const REG_MAX_DIM: u64 = 2_147_483_647
+
+/// A kernel capability record. C sees this as `bloodplugs_KernelCapability`.
+///
+/// Occupancy convention (waves per SIMD32 across the 4 SIMD32 of a WGP):
+///   min(16, floor(1024 / vgpr),
+///       floor(131072 / (lds_static + lds_dynamic_max)) * waves_per_block / 4,
+///       floor(2048 / workgroup_size) * waves_per_block / 4)
+/// For GEMV kernels, lds_dynamic_max_bytes is the 64 KiB launch cap; the
+/// shape-specific LDS demand is checked by bloodplugs_registry_supports().
+/// Tile_m/tile_n/tile_k are 0 where the strategy has no such tile (a
+/// full-K GEMV uses tile_k = 0; tile_m = 8 is the largest padded-M variant).
+@repr(C)
+pub struct KernelCapability {
+    pub kernel_id: u32
+    pub status: u32
+    pub arithmetic: u32
+    pub execution: u32
+    pub layouts: u32
+    pub quant_modes: u32
+    pub acc_type: u32
+    pub k_align: u32
+    pub group_size: u32
+    pub tile_m: u32
+    pub tile_n: u32
+    pub tile_k: u32
+    pub workgroup_size: u32
+    pub waves_per_block: u32
+    pub vgpr: u32
+    pub lds_static_bytes: u32
+    pub lds_dynamic_max_bytes: u32
+    pub spills: u32
+    pub reg_occupancy: u32
+    pub lds_occupancy: u32
+    pub occupancy_waves_per_simd: u32
+    pub align_a: u32
+    pub align_b: u32
+    pub align_c: u32
+    pub align_meta: u32
+    pub architectures: u32
+    pub flags: u32
+    pub min_m: u64
+    pub max_m: u64
+    pub min_n: u64
+    pub max_n: u64
+    pub min_k: u64
+    pub max_k: u64
+}
+
+/// Canonical kernel symbol name ("" if the id is not in the registry).
+pub fn kernel_name(kernel_id: u32) -> str {
+    if kernel_id == 0 { "gemm_nt_f16_kernel" }
+    else if kernel_id == 1 { "gemm_nt_i8_kernel" }
+    else if kernel_id == 2 { "gemm_nt_i4_kernel" }
+    else if kernel_id == 3 { "gemm_nt_i16_kernel" }
+    else if kernel_id == 4 { "gemm_nt_i4_coop1_kernel" }
+    else if kernel_id == 5 { "gemv_nt_f16_kernel" }
+    else if kernel_id == 6 { "gemv_nt_i8_kernel" }
+    else if kernel_id == 7 { "gemv_nt_i4_kernel" }
+    else if kernel_id == 8 { "gemv_nt_i16_kernel" }
+    else if kernel_id == 9 { "gemm_nt_i4_8x8_kernel" }
+    else if kernel_id == 10 { "gemm_nt_i4_8x4_kernel" }
+    else if kernel_id == 11 { "gemm_nt_i4_c8_kernel" }
+    else if kernel_id == 12 { "gemm_nt_w4a16_kernel" }
+    else if kernel_id == 13 { "gemv_nt_w4a16_kernel" }
+    else if kernel_id == 14 { "gemv_nt_w4a16_chunk256_kernel" }
+    else if kernel_id == 15 { "gemv_nt_w4a16_chunk512_kernel" }
+    else if kernel_id == 16 { "gemv_nt_w4a16_chunk1024_kernel" }
+    else if kernel_id == 17 { "gemv_nt_w4a16_chunk2048_kernel" }
+    else if kernel_id == 18 { "gemm_nt_w4a16_16x64_kernel" }
+    else if kernel_id == 19 { "gemm_nt_w4a16_32x64_kernel" }
+    else { "" }
+}
+
+priv fn index_of(kernel_id: u32) -> i32 {
+    if kernel_id < 20u32 { kernel_id.to_i32() } else { -1 }
+}
+
+priv fn quant_mode_in(mask: u32, mode: u64) -> bool {
+    if mode == 0u64 { (mask & 1u32) != 0u32 }
+    else if mode == 1u64 { (mask & 2u32) != 0u32 }
+    else if mode == 2u64 { (mask & 4u32) != 0u32 }
+    else { false }
+}
+
+/// Registry entries, indexed by kernel id (0..19).
+fn capability_at(index: u64) -> KernelCapability {
+    if index == 0u64 {
+        KernelCapability {
+            kernel_id: 0, status: STATUS_PRODUCTION, arithmetic: ARITH_F16F16,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_F32, k_align: 1, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 32,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 117, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 2, align_b: 2, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 1u64 {
+        KernelCapability {
+            kernel_id: 1, status: STATUS_PRODUCTION, arithmetic: ARITH_I8I8,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 1, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 64,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 117, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 1, align_b: 1, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 2u64 {
+        KernelCapability {
+            kernel_id: 2, status: STATUS_PRODUCTION, arithmetic: ARITH_I4I4,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 8, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 128,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 117, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 1, align_b: 1, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 8, max_k: REG_MAX_DIM,
+        }
+    } else if index == 3u64 {
+        KernelCapability {
+            kernel_id: 3, status: STATUS_PRODUCTION, arithmetic: ARITH_I16I16,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 1, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 32,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 117, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 2, align_b: 2, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 4u64 {
+        KernelCapability {
+            kernel_id: 4, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_I4I4,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 8, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 64,
+            workgroup_size: 512, waves_per_block: 16,
+            vgpr: 86, lds_static_bytes: 8704, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 11, lds_occupancy: 16, occupancy_waves_per_simd: 11,
+            align_a: 1, align_b: 1, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 8, max_k: REG_MAX_DIM,
+        }
+    } else if index == 5u64 {
+        KernelCapability {
+            kernel_id: 5, status: STATUS_PRODUCTION, arithmetic: ARITH_F16F16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_F32, k_align: 1, group_size: 0,
+            tile_m: 8, tile_n: 1, tile_k: 0,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 54, lds_static_bytes: 0, lds_dynamic_max_bytes: 65536, spills: 0,
+            reg_occupancy: 16, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 2, align_b: 2, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 6u64 {
+        KernelCapability {
+            kernel_id: 6, status: STATUS_PRODUCTION, arithmetic: ARITH_I8I8,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 1, group_size: 0,
+            tile_m: 8, tile_n: 1, tile_k: 0,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 54, lds_static_bytes: 0, lds_dynamic_max_bytes: 65536, spills: 0,
+            reg_occupancy: 16, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 1, align_b: 1, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 7u64 {
+        KernelCapability {
+            kernel_id: 7, status: STATUS_PRODUCTION, arithmetic: ARITH_I4I4,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 8, group_size: 0,
+            tile_m: 8, tile_n: 1, tile_k: 0,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 54, lds_static_bytes: 0, lds_dynamic_max_bytes: 65536, spills: 0,
+            reg_occupancy: 16, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 1, align_b: 1, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 8, max_k: REG_MAX_DIM,
+        }
+    } else if index == 8u64 {
+        KernelCapability {
+            kernel_id: 8, status: STATUS_PRODUCTION, arithmetic: ARITH_I16I16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 1, group_size: 0,
+            tile_m: 8, tile_n: 1, tile_k: 0,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 54, lds_static_bytes: 0, lds_dynamic_max_bytes: 65536, spills: 0,
+            reg_occupancy: 16, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 2, align_b: 2, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 1, max_k: REG_MAX_DIM,
+        }
+    } else if index == 9u64 {
+        KernelCapability {
+            kernel_id: 9, status: STATUS_PRODUCTION, arithmetic: ARITH_I4I4,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 8, group_size: 0,
+            tile_m: 64, tile_n: 128, tile_k: 128,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 180, lds_static_bytes: 25600, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 5, lds_occupancy: 5, occupancy_waves_per_simd: 5,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 8, max_k: REG_MAX_DIM,
+        }
+    } else if index == 10u64 {
+        KernelCapability {
+            kernel_id: 10, status: STATUS_PRODUCTION, arithmetic: ARITH_I4I4,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 8, group_size: 0,
+            tile_m: 64, tile_n: 64, tile_k: 128,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 117, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 8, max_k: REG_MAX_DIM,
+        }
+    } else if index == 11u64 {
+        KernelCapability {
+            kernel_id: 11, status: STATUS_PRODUCTION, arithmetic: ARITH_I4I4,
+            execution: EXEC_GEMM, layouts: LAYOUT_NT_ROW_MAJOR, quant_modes: 0,
+            acc_type: ACC_I32, k_align: 128, group_size: 0,
+            tile_m: 128, tile_n: 128, tile_k: 128,
+            workgroup_size: 256, waves_per_block: 8,
+            vgpr: 141, lds_static_bytes: 33792, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 7, lds_occupancy: 6, occupancy_waves_per_simd: 6,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 1,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_DISPATCHED | CAP_FLAG_C16_WHEN_N4,
+            min_m: 128, max_m: REG_MAX_DIM, min_n: 128, max_n: REG_MAX_DIM,
+            min_k: 128, max_k: REG_MAX_DIM,
+        }
+    } else if index == 12u64 {
+        KernelCapability {
+            kernel_id: 12, status: STATUS_OPT_IN, arithmetic: ARITH_W4A16,
+            execution: EXEC_GEMM,
+            layouts: LAYOUT_NT_ROW_MAJOR | LAYOUT_W4_META_TRANSPOSED,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 64, tile_n: 64, tile_k: 32,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 115, lds_static_bytes: 17408, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 7, occupancy_waves_per_simd: 7,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_FEATURE_FLAG | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 13u64 {
+        KernelCapability {
+            kernel_id: 13, status: STATUS_OPT_IN, arithmetic: ARITH_W4A16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 8, tile_n: 1, tile_k: 0,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 62, lds_static_bytes: 0, lds_dynamic_max_bytes: 65536, spills: 0,
+            reg_occupancy: 16, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN |
+                   CAP_FLAG_EMBEDDED | CAP_FLAG_FEATURE_FLAG | CAP_FLAG_DISPATCHED,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 14u64 {
+        KernelCapability {
+            kernel_id: 14, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 8, tile_n: 1, tile_k: 256,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 107, lds_static_bytes: 0, lds_dynamic_max_bytes: 4096, spills: 0,
+            reg_occupancy: 9, lds_occupancy: 16, occupancy_waves_per_simd: 9,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 15u64 {
+        KernelCapability {
+            kernel_id: 15, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 8, tile_n: 1, tile_k: 512,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 96, lds_static_bytes: 0, lds_dynamic_max_bytes: 8192, spills: 0,
+            reg_occupancy: 10, lds_occupancy: 16, occupancy_waves_per_simd: 10,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 16u64 {
+        KernelCapability {
+            kernel_id: 16, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 8, tile_n: 1, tile_k: 1024,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 98, lds_static_bytes: 0, lds_dynamic_max_bytes: 16384, spills: 0,
+            reg_occupancy: 10, lds_occupancy: 8, occupancy_waves_per_simd: 8,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 17u64 {
+        KernelCapability {
+            kernel_id: 17, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_BATCHED_GEMV, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 8, tile_n: 1, tile_k: 2048,
+            workgroup_size: 128, waves_per_block: 4,
+            vgpr: 99, lds_static_bytes: 0, lds_dynamic_max_bytes: 32768, spills: 0,
+            reg_occupancy: 10, lds_occupancy: 4, occupancy_waves_per_simd: 4,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: 8, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else if index == 18u64 {
+        KernelCapability {
+            kernel_id: 18, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_SMALL_M_GEMM, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 16, tile_n: 64, tile_k: 32,
+            workgroup_size: 32, waves_per_block: 1,
+            vgpr: 128, lds_static_bytes: 11264, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 2, occupancy_waves_per_simd: 2,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    } else {
+        KernelCapability {
+            kernel_id: 19, status: STATUS_EXPERIMENTAL, arithmetic: ARITH_W4A16,
+            execution: EXEC_SMALL_M_GEMM, layouts: LAYOUT_W4_BOTH,
+            quant_modes: QUANT_MODES_W4A16,
+            acc_type: ACC_F32, k_align: 32, group_size: 32,
+            tile_m: 32, tile_n: 64, tile_k: 32,
+            workgroup_size: 64, waves_per_block: 2,
+            vgpr: 117, lds_static_bytes: 13312, lds_dynamic_max_bytes: 0, spills: 0,
+            reg_occupancy: 8, lds_occupancy: 4, occupancy_waves_per_simd: 4,
+            align_a: 16, align_b: 16, align_c: 4, align_meta: 2,
+            architectures: ARCH_GFX1031,
+            flags: CAP_FLAG_DETERMINISTIC | CAP_FLAG_NO_ATOMICS | CAP_FLAG_RAGGED_MN,
+            min_m: 1, max_m: REG_MAX_DIM, min_n: 1, max_n: REG_MAX_DIM,
+            min_k: 32, max_k: REG_MAX_DIM,
+        }
+    }
+}
+
+/// Shape-specific dynamic LDS demand for kernels that use dynamic LDS.
+priv fn dynamic_lds_for(cap: KernelCapability, m: u64, k: u64) -> u64 {
+    if cap.kernel_id >= 5u32 && cap.kernel_id <= 8u32 {
+        let kd = if cap.arithmetic == ARITH_F16F16 || cap.arithmetic == ARITH_I16I16 {
+            (k + 1) / 2
+        } else if cap.arithmetic == ARITH_I8I8 {
+            (k + 3) / 4
+        } else {
+            k / 8
+        }
+        gemv_mt(m) * kd * 4
+    } else if cap.kernel_id == 13u32 {
+        gemv_mt(m) * w4_gemv_padded_kd(k) * 4
+    } else if cap.kernel_id >= 14u32 && cap.kernel_id <= 17u32 {
+        cap.tile_k.to_u64() * 16
+    } else {
+        0
+    }
+}
+
+/// Pure capability predicate: 1 if the kernel can execute this shape/layout
+/// under its declared contract, 0 if not, ERR_NOT_FOUND for an unknown id.
+/// Does not consult dispatch preference, feature flags or pointer alignment;
+/// callers must separately check status/flags and alignment. For W4A16 the
+/// low bits of `flags` are the quantisation mode and bit 2 is metadata layout.
+@export("bloodplugs_registry_supports")
+pub fn registry_supports(kernel_id: u32, m: u64, n: u64, k: u64, flags: u64) -> i32 {
+    let idx = index_of(kernel_id)
+    if idx < 0 { return ERR_NOT_FOUND }
+    let cap = capability_at(idx.to_u64())
+    if m == 0u64 || n == 0u64 || k == 0u64 { return 0 }
+    if m < cap.min_m || m > cap.max_m || n < cap.min_n || n > cap.max_n ||
+       k < cap.min_k || k > cap.max_k { return 0 }
+    if cap.k_align > 1u32 && (k % cap.k_align.to_u64()) != 0u64 { return 0 }
+    if cap.arithmetic == ARITH_W4A16 {
+        if flags > 7u64 { return 0 }
+        let mode = flags & 3u64
+        if !quant_mode_in(cap.quant_modes, mode) { return 0 }
+        if (flags & 4u64) != 0u64 {
+            if (cap.layouts & LAYOUT_W4_META_ROW) == 0u32 { return 0 }
+        } else {
+            if (cap.layouts & LAYOUT_W4_META_TRANSPOSED) == 0u32 { return 0 }
+        }
+    } else {
+        if flags != 0u64 { return 0 }
+        if (cap.layouts & LAYOUT_NT_ROW_MAJOR) == 0u32 { return 0 }
+    }
+    if cap.lds_dynamic_max_bytes > 0u32 {
+        let dyn = dynamic_lds_for(cap, m, k)
+        let total = cap.lds_static_bytes.to_u64() + dyn
+        if total > 65536u64 { return 0 }
+    }
+    1
+}
+
+// ---------------------------------------------------------------------------
+// C ABI (pure metadata; no GPU initialisation)
+// ---------------------------------------------------------------------------
+
+@export("bloodplugs_registry_count")
+pub fn registry_count() -> u64 { REGISTRY_COUNT }
+
+/// Copy the capability record at `index` (0..REGISTRY_COUNT-1). Returns 0,
+/// or ERR_ARGS for an out-of-range index.
+@export("bloodplugs_registry_get")
+pub fn registry_get(index: u64, mut out: KernelCapability) -> i32 {
+    if index >= REGISTRY_COUNT { return ERR_ARGS }
+    out = capability_at(index)
+    0
+}
+
+/// Find a capability record by stable kernel id. Returns 0, or
+/// ERR_NOT_FOUND (-8) if the id is not registered.
+@export("bloodplugs_registry_find")
+pub fn registry_find(kernel_id: u32, mut out: KernelCapability) -> i32 {
+    let idx = index_of(kernel_id)
+    if idx < 0 { return ERR_NOT_FOUND }
+    out = capability_at(idx.to_u64())
+    0
+}
+
+/// Copy the kernel symbol name into `out`; returns the number of bytes
+/// written (0 if the id is unknown or `out` is empty). Not NUL-terminated.
+@export("bloodplugs_registry_name")
+pub fn registry_name(kernel_id: u32, mut out: [u8]) -> u64 {
+    let name = kernel_name(kernel_id)
+    if name.len() == 0u64 || out.len() == 0u64 { return 0 }
+    let n = if out.len() < name.len() { out.len() } else { name.len() }
+    for i in 0u64..n {
+        out[i] = name.byte(i)
+    }
+    n
+}
+
+// ---------------------------------------------------------------------------
+// Tests (run with `blood test`)
+// ---------------------------------------------------------------------------
+
+test "registry has 20 unique sequential entries with stable names" {
+    assert REGISTRY_COUNT == 20
+    for i in 0u64..REGISTRY_COUNT {
+        let c = capability_at(i)
+        assert c.kernel_id.to_u64() == i
+        assert c.workgroup_size > 0
+        assert c.waves_per_block > 0
+        assert c.vgpr > 0
+        assert c.occupancy_waves_per_simd > 0
+        assert c.occupancy_waves_per_simd <= 16
+        assert c.architectures == ARCH_GFX1031
+        let nm = kernel_name(c.kernel_id)
+        assert nm.len() > 0
+    }
+    assert kernel_name(11) == "gemm_nt_i4_c8_kernel"
+    assert kernel_name(12) == "gemm_nt_w4a16_kernel"
+    assert kernel_name(13) == "gemv_nt_w4a16_kernel"
+    assert kernel_name(999).len() == 0
+}
+
+test "registry occupancy follows the waves-per-SIMD formula" {
+    let c8 = capability_at(11)
+    assert c8.reg_occupancy == 7 && c8.lds_occupancy == 6 && c8.occupancy_waves_per_simd == 6
+    let s16 = capability_at(18)
+    assert s16.reg_occupancy == 8 && s16.lds_occupancy == 2 && s16.occupancy_waves_per_simd == 2
+    let s32 = capability_at(19)
+    assert s32.reg_occupancy == 8 && s32.lds_occupancy == 4 && s32.occupancy_waves_per_simd == 4
+    let w4g = capability_at(12)
+    assert w4g.reg_occupancy == 8 && w4g.lds_occupancy == 7 && w4g.occupancy_waves_per_simd == 7
+    let c256 = capability_at(14)
+    assert c256.reg_occupancy == 9 && c256.lds_occupancy == 16 && c256.occupancy_waves_per_simd == 9
+    let c2048 = capability_at(17)
+    assert c2048.lds_occupancy == 4 && c2048.occupancy_waves_per_simd == 4
+}
+
+test "registry capability predicates separate contract from dispatch" {
+    // c8 contract: M,N >= 128, K % 128 == 0.
+    assert registry_supports(11, 128, 128, 128, 0) == 1
+    assert registry_supports(11, 256, 256, 256, 0) == 1
+    assert registry_supports(11, 127, 128, 128, 0) == 0
+    assert registry_supports(11, 128, 128, 64, 0) == 0
+    assert registry_supports(11, 128, 128, 128, 1) == 0
+    // W4A16 GEMM: transposed metadata only, K % 32 == 0.
+    assert registry_supports(12, 8, 4096, 4096, 1) == 1
+    assert registry_supports(12, 8, 4096, 4096, 5) == 0
+    assert registry_supports(12, 8, 4096, 48, 1) == 0
+    assert registry_supports(12, 0, 4096, 4096, 1) == 0
+    // W4A16 GEMV: both metadata layouts, M <= 8, dynamic LDS <= 64 KiB.
+    assert registry_supports(13, 1, 4096, 4096, 5) == 1
+    assert registry_supports(13, 1, 4096, 4096, 1) == 1
+    assert registry_supports(13, 8, 4096, 4096, 1) == 1   // supported, though dispatch prefers GEMM
+    assert registry_supports(13, 9, 4096, 4096, 1) == 0
+    assert registry_supports(13, 4, 4096, 11008, 5) == 0   // LDS overflow
+    assert registry_supports(13, 1, 4096, 11008, 5) == 1
+    assert registry_supports(13, 1, 4096, 16, 1) == 0
+    // Generic GEMV: M <= 8, dynamic LDS cap, i4 K % 8 == 0.
+    assert registry_supports(5, 8, 4096, 4096, 0) == 1
+    assert registry_supports(5, 8, 4096, 8192, 0) == 0
+    assert registry_supports(7, 1, 64, 8, 0) == 1
+    assert registry_supports(7, 1, 64, 12, 0) == 0
+    // Chunked experimental candidates and small-M GEMM: both metadata layouts.
+    assert registry_supports(14, 8, 4096, 4096, 5) == 1
+    assert registry_supports(14, 8, 4096, 4128, 1) == 1
+    assert registry_supports(14, 9, 4096, 4096, 1) == 0
+    assert registry_supports(14, 8, 4096, 48, 1) == 0
+    assert registry_supports(18, 8, 4096, 4096, 5) == 1
+    assert registry_supports(18, 8, 4096, 4096, 1) == 1
+    assert registry_supports(19, 8, 4096, 4096, 3) == 0
+    assert registry_supports(999, 1, 1, 1, 0) == ERR_NOT_FOUND
+}

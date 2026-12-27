@@ -1,6 +1,6 @@
 # W4A16 Engineering Specification — Weight-only INT4 × FP16 Cooperative Matrix Path
 
-**Status:** Phase 0 packer, Phase 1 baseline GEMM, Phase 3 decode/batched GEMV and Phase 4 C ABI integration with layout-aware dispatch implemented and measured (see §13–§15); small-M tile, Phase 2 tuning and transformer benchmarks pending
+**Status:** Phase 0 packer, Phase 1 baseline GEMM, Phase 3 decode/batched GEMV and Phase 4 C ABI integration with layout-aware dispatch implemented and measured (see §13–§15); small-M tile and kernel registry/performance-profile format complete; Phase 2 large-GEMM tuning, shape/layout-aware planner and transformer benchmarks pending
 **Target:** AMD RX 6700 XT / Navi 22 (`gfx1031`), 80 SIMD32 @ 2424 MHz, 96 MiB Infinity Cache, 384 GB/s theoretical DRAM
 **Host stack:** Blood 0.0.25 cdylib, ROCm 10 `amdhip64_7.dll`, Windows
 **Related:** [`README.md`](../README.md), [`SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md), `kernels/gemm.hip`
@@ -716,13 +716,13 @@ Implemented `kernels/w4a16_smallm.hip` (built by `tools/build_w4a16_smallm.ps1` 
 
 | Kernel | Tile / waves | Lane tile | Block | sA stride / LDS | sB LDS | Total LDS | VGPR | Spills | Occ waves/SIMD | Grid waves at 4096² M=8 |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|
-| `gemm_nt_w4a16_16x64_kernel` | 16×64, 1 wave (32 thr) | 4×8 = 32 acc (`lane_m=lane>>3`, `lane_n=lane&7`) | 32 | 20 → 2,560 B | 8,704 B | 11,264 B | 128 | 0 | 8 | 64 (0.8/SIMD) |
-| `gemm_nt_w4a16_32x64_kernel` | 32×64, 2 waves (64 thr), 1×2 waves of 32×32 | 4×8 = 32 acc | 64 | 36 → 4,608 B | 8,704 B | 13,312 B | 117 | 0 | 8 | 128 (1.6/SIMD) |
+| `gemm_nt_w4a16_16x64_kernel` | 16×64, 1 wave (32 thr) | 4×8 = 32 acc (`lane_m=lane>>3`, `lane_n=lane&7`) | 32 | 20 → 2,560 B | 8,704 B | 11,264 B | 128 | 0 | 2 | 64 (0.8/SIMD) |
+| `gemm_nt_w4a16_32x64_kernel` | 32×64, 2 waves (64 thr), 1×2 waves of 32×32 | 4×8 = 32 acc | 64 | 36 → 4,608 B | 8,704 B | 13,312 B | 117 | 0 | 4 | 128 (1.6/SIMD) |
 | `gemm_nt_w4a16_kernel` (control) | 64×64, 4 waves (128 thr) | 4×8 = 32 acc | 128 | 68 → 8,704 B | 8,704 B | 17,408 B | 115 | 0 | 7 | 256 (3.2/SIMD) |
 
 - 32×64: one thread stages one full N row (64 rows / 64 threads, 16 B packed = one G=32 group, 4 dequant dwords); same double-buffered load→compute→store pipeline, one barrier/stage.
 - 16×64: one thread stages two N rows (64/32, 2×uint4 packed); 16×64 output fits one wave via 4×8-lane mapping (4 lane_m × 4 rows = 16; 8 lane_n × 8 cols = 64), keeping the exact 32-accumulator compute kernel/LDS pattern.
-- Both support all 3 quantisation modes and both metadata layouts (flags bit 2); control 64×64 supports transposed metadata only (as before). LDS 11–13 KiB vs 17.4 KiB raises theoretical occupancy from 7 to 8 waves/SIMD; at N=4096, M≤16 the small-M grids have fewer total waves (grid-limited 0.8–1.6/SIMD vs 3.2/SIMD), which affects latency hiding.
+- Both support all 3 quantisation modes and both metadata layouts (flags bit 2); control 64×64 supports transposed metadata only (as before). Occupancy corrected to the SHERLOCK waves-per-SIMD formula `min(16, floor(1024/VGPR), floor(128 KiB/LDS) × waves_per_block / 4, floor(2048/threads) × waves_per_block / 4)`: 16×64 = 2 waves/SIMD (11 blocks/WGP × 1 wave / 4 SIMDs), 32×64 = 4 (9 × 2 / 4), 64×64 = 7 (7 × 4 / 4). The earlier probe report counted blocks alone and overstated the 1-wave/2-wave kernels as 8; lower LDS per block does not raise waves/SIMD when blocks carry fewer waves. At N=4096, M≤16 the small-M grids have fewer total waves (grid-limited 0.8–1.6/SIMD vs 3.2/SIMD), which affects latency hiding.
 
 ### 18.2 Exactness
 
@@ -747,4 +747,13 @@ Implemented `kernels/w4a16_smallm.hip` (built by `tools/build_w4a16_smallm.ps1` 
 
 - Small-M GEMM is a **modest win over the 64×64 control** for M≤32 (16×64 1.31–1.33× at M=8/16; 32×64 1.19× at M=32), not a replacement for all shapes. Recommended future thresholds (once integrated behind the planner/registry): M≤16 → 16×64; 17–32 → 32×64; ≥64 → 64×64; M=33–63 should be measured before setting a hard boundary.
 - **Chunk256 GEMV remains the M=8 champion:** at M=8 4096² it measured 0.0949 ms vs 16×64 GEMM's 0.1665 ms (1.75× faster than the best small-M GEMM, 2.33× faster than 64×64). Retain chunk256 as a validated experimental candidate; promotion of chunk256 M=8 dispatch is evaluated separately from small-M GEMM integration.
-- Both small-M GEMM kernels remain isolated (`kernels/w4a16_smallm.hip`, `tools/build_w4a16_smallm.ps1`, `tests/w4a16_smallm_probe.py`); no production dispatch or embedded blob changes. Next in the revised sequence: kernel capability registry and performance-profile format.
+- Both small-M GEMM kernels remain isolated (`kernels/w4a16_smallm.hip`, `tools/build_w4a16_smallm.ps1`, `tests/w4a16_smallm_probe.py`); no production dispatch or embedded blob changes. Kernel capability registry and performance-profile format are recorded in §19 (`docs/KERNEL-REGISTRY.md`, `docs/PERFORMANCE-PROFILE.md`); next in the revised sequence is the shape/layout-aware planner.
+
+---
+
+## 19. Kernel capability registry and performance-profile format (task 4)
+
+- **Static registry (`src/registry.blood`, 160 B `@repr(C)` record):** 20 entries — 11 production, 2 W4A16 opt-in (ids 12=`gemm_nt_w4a16_kernel`, 13=`gemv_nt_w4a16_kernel`), 1 embedded experiment (`coop1`), 6 isolated validated candidates (chunk256/512/1024/2048, 16×64, 32×64; `status=experimental`, not embedded). Pure C ABI: `bloodplugs_registry_count/get/find/name/supports`; no GPU init. W4A16 records carry `group_size=32`, `k_align=32`, modes 0/1/2, layouts (GEMM transposed only; GEMV both), align A/W 16 B, C 4 B, metadata 2 B; W4 GEMV dynamic-LDS cap 64 KiB, chunk dynamic LDS `16×KCHUNK`. Full table/docs: `docs/KERNEL-REGISTRY.md`.
+- **Occupancy correction:** the small-M table in §18.1 now uses the SHERLOCK waves-per-SIMD formula; 16×64 is 2 waves/SIMD and 32×64 is 4 (not 8; the probe log's occupancy column used a blocks-only formula and is retained as raw log). All VGPR/static-LDS/spill fields in the registry were checked against the compiled `.s` files.
+- **Performance-profile format v1 (`docs/performance-profile.schema.json`, Draft 2020-12):** external JSON record per (device, toolchain, kernel build, shape, layout) with timing/warm-up/distribution, throughput arithmetic, resources, correctness, provenance and kernel module SHA-256; separate from capability, validated against the registry. Validator `tools/validate_profile.py`; 3-measurement seed example `docs/performance-profile.example.json` (W4A16 GEMM 4096³, GEMV 1×4096² row-major, chunk256 8×4096²). Format doc: `docs/PERFORMANCE-PROFILE.md`.
+- **Validation:** `tests/test_registry_profile.py` PASS (log `docs/registry-profile-test-output.txt`): 20 entries/names/statuses, resources vs asm, occupancy formula, 28 capability-predicate cases, schema validation, 19 negative profile cases, raw-sample consistency. `blood test` 12/12. Production dispatch and embedded blobs unchanged.

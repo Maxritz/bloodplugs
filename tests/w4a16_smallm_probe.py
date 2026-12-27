@@ -131,13 +131,20 @@ def resource_report(small_mod, w4_mod):
         spill = len(re.findall(r"scratch_(?:load|store)", region))
         vgpr = int(m.group(1)) if m else -1
         lds = int(l.group(1)) if l else -1
-        va = ((vgpr + 15) // 16) * 16
-        occ = min(16, 1024 // va, 131072 // lds) if vgpr > 0 and lds > 0 else -1
+        # SHERLOCK occupancy formula (waves per SIMD32 across a 4-SIMD WGP):
+        # VGPR (1024/SIMD), LDS (128 KiB/WGP -> blocks * waves/4), threads
+        # (2048/WGP -> blocks * waves/4). Using blocks alone overcounts
+        # small-wave blocks (1-wave 16x64 and 2-wave 32x64).
         waves_block = block // 32
+        reg_occ = min(16, 1024 // vgpr) if vgpr > 0 else -1
+        lds_blocks = (131072 // lds) if lds > 0 else 16
+        lds_occ = min(16, (lds_blocks * waves_block) // 4)
+        thr_occ = min(16, ((2048 // block) * waves_block) // 4) if block > 0 else -1
+        occ = min(reg_occ, lds_occ, thr_occ) if vgpr > 0 and lds > 0 else -1
         blocks = ((4096 + 63) // 64) * ((8 + tm - 1) // tm)  # N=4096, M=8
         waves_total = blocks * waves_block
         print(f"  {tag:24s} {block:7d} {vgpr:5d} {lds:6d} {spill:6d} {occ:14d} "
-              f"{waves_total:12d} ({waves_total/80.0:.1f}/SIMD)")
+              f"{waves_total:12d} ({waves_total/80.0:.1f}/SIMD) [reg {reg_occ}, lds {lds_occ}, thr {thr_occ}]")
 
 
 def bench(small_mod, w4_mod, rng):

@@ -1061,9 +1061,6 @@ test "gpu int4 NT gemm with packed nibbles is exact" {
 }
 
 test "int4 validation requires packed length and k multiple of 8" {
-    let a: [u8; 8] = [0; 8]
-    let b: [u8; 8] = [0; 8]
-    let c: [i32; 4] = [0; 4]
     assert validate_i4_lengths(8, 8, 4, 2, 2, 8) == OK
     assert validate_i4_lengths(8, 8, 4, 2, 2, 12) == ERR_ARGS
     assert validate_i4_lengths(7, 8, 4, 2, 2, 8) == ERR_LENGTH

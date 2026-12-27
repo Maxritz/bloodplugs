@@ -1,0 +1,188 @@
+{
+  "format": "bloodplugs.performance-profile",
+  "schema_version": 1,
+  "created_utc": "2026-12-27T17:02:58Z",
+  "generator": "hand-curated from docs/w4a16-*.txt logs (format seed; full profile set to follow)",
+  "notes": "Example/v1 seed profiles. Timing is kernel-only HIP event time, device-resident buffers. Old logs record median and variance but not per-burst raw samples (distribution=summary_only). Correctness summaries cover the probe's full exactness matrix, not just the profiled shape.",
+  "device": {
+    "name": "AMD Radeon RX 6700 XT",
+    "architecture": "gfx1031",
+    "cu_count": 40,
+    "simd_count": 80,
+    "clock_mhz": 2424,
+    "infinity_cache_bytes": 100663296,
+    "vram_bytes": 12884901888
+  },
+  "toolchain": {
+    "rocm": "10",
+    "hip_runtime": "amdhip64_7.dll",
+    "compiler": "AMD clang 24.0.0git (HIP 7.18)",
+    "compiler_flags": ["--offload-arch=gfx1031", "-O3", "-mllvm -amdgpu-skip-cache-invalidations"]
+  },
+  "measurements": [
+    {
+      "profile_id": "w4a16-gemm-4096x4096x4096-mode1-trans",
+      "kernel_id": 12,
+      "kernel": "gemm_nt_w4a16_kernel",
+      "arithmetic": "W4A16",
+      "execution": "GEMM",
+      "shape": { "m": 4096, "n": 4096, "k": 4096 },
+      "layout": {
+        "weight_packing": "w4a16_pair_interleaved",
+        "metadata": "transposed_k32_n",
+        "quant_mode": "symmetric",
+        "group_size": 32,
+        "flags": 1
+      },
+      "kernel_build": {
+        "module": "w4a16_gfx1031.hsaco",
+        "bytes": 53904,
+        "sha256": "fa3d8946aef25a2cc11f6c30758c71d92fec6dd7708e0c902e7a2056e031ee29"
+      },
+      "timing": {
+        "method": "hip_events",
+        "statistic": "median_of_burst_means",
+        "warmup_launches": 6,
+        "warmup_policy": "2 x launches_per_burst round-robin warm-up launches",
+        "bursts": 9,
+        "launches_per_burst": 3,
+        "median_ms": 9.9851,
+        "variance_pct": 5.2,
+        "distribution": "summary_only"
+      },
+      "throughput": { "tflops": 13.76 },
+      "resources": {
+        "vgpr": 115,
+        "lds_static_bytes": 17408,
+        "lds_dynamic_bytes": 0,
+        "spills": 0,
+        "workgroup_size": 128,
+        "waves_per_block": 4,
+        "occupancy_waves_per_simd": 7
+      },
+      "correctness": {
+        "passed": true,
+        "checks": 23,
+        "reference": "FP64 matmul of FP16-dequantised weights (tests/w4a16_ref.py)",
+        "deterministic": true,
+        "max_abs_err": 1.354e-05,
+        "max_rms_rel": 2.88e-07
+      },
+      "provenance": {
+        "harness": "tests/w4a16_probe.py",
+        "log": "docs/w4a16-probe-output.txt",
+        "measured_utc": "2026-12-27",
+        "git_commit": "a3c3573",
+        "notes": "Mode 1 symmetric; same-run frozen FP16 GEMM baseline was 9.9691 ms (13.79 TFLOPS)."
+      }
+    },
+    {
+      "profile_id": "w4a16-gemv-1x4096x4096-mode1-row",
+      "kernel_id": 13,
+      "kernel": "gemv_nt_w4a16_kernel",
+      "arithmetic": "W4A16",
+      "execution": "BATCHED_GEMV",
+      "shape": { "m": 1, "n": 4096, "k": 4096 },
+      "layout": {
+        "weight_packing": "w4a16_pair_interleaved",
+        "metadata": "row_major_n_k32",
+        "quant_mode": "symmetric",
+        "group_size": 32,
+        "flags": 5
+      },
+      "kernel_build": {
+        "module": "w4a16_gfx1031.hsaco",
+        "bytes": 53904,
+        "sha256": "fa3d8946aef25a2cc11f6c30758c71d92fec6dd7708e0c902e7a2056e031ee29"
+      },
+      "timing": {
+        "method": "hip_events",
+        "statistic": "median_of_burst_means",
+        "warmup_launches": 40,
+        "warmup_policy": "500 x 1024^3 W4A16 GEMM clock ramp, then 2 x launches_per_burst round-robin warm-up launches",
+        "bursts": 9,
+        "launches_per_burst": 20,
+        "median_ms": 0.0358,
+        "variance_pct": 18.1,
+        "distribution": "summary_only"
+      },
+      "throughput": { "effective_packed_gbs": 263.5, "tokens_per_second": 27918 },
+      "resources": {
+        "vgpr": 62,
+        "lds_static_bytes": 0,
+        "lds_dynamic_bytes": 8192,
+        "spills": 0,
+        "workgroup_size": 128,
+        "waves_per_block": 4,
+        "occupancy_waves_per_simd": 16
+      },
+      "correctness": {
+        "passed": true,
+        "checks": 42,
+        "reference": "FP64 matmul of FP16-dequantised weights (tests/w4a16_ref.py)",
+        "deterministic": true
+      },
+      "provenance": {
+        "harness": "tests/w4a16_gemv_probe.py",
+        "log": "docs/w4a16-gemv-probe-output.txt",
+        "measured_utc": "2026-12-27",
+        "git_commit": "a3c3573",
+        "notes": "packed GB/s is cache-resident effective bandwidth (weights + scales); same-run transposed metadata was 0.0652 ms."
+      }
+    },
+    {
+      "profile_id": "w4a16-chunk256-8x4096x4096-mode1-row",
+      "kernel_id": 14,
+      "kernel": "gemv_nt_w4a16_chunk256_kernel",
+      "arithmetic": "W4A16",
+      "execution": "BATCHED_GEMV",
+      "shape": { "m": 8, "n": 4096, "k": 4096 },
+      "layout": {
+        "weight_packing": "w4a16_pair_interleaved",
+        "metadata": "row_major_n_k32",
+        "quant_mode": "symmetric",
+        "group_size": 32,
+        "flags": 5
+      },
+      "kernel_build": {
+        "module": "w4a16_chunk_gfx1031.hsaco",
+        "bytes": 151384,
+        "sha256": "05aba73df7f1e24d182c45bc4e8f25587a2ef8d25ab3aaa53a7a0f7686ea9e4a"
+      },
+      "timing": {
+        "method": "hip_events",
+        "statistic": "median_of_burst_means",
+        "warmup_launches": 30,
+        "warmup_policy": "500 x 1024^3 W4A16 GEMM clock ramp, then 2 x launches_per_burst round-robin warm-up launches",
+        "bursts": 9,
+        "launches_per_burst": 15,
+        "median_ms": 0.0949,
+        "variance_pct": 17.9,
+        "distribution": "summary_only"
+      },
+      "throughput": { "tflops": 2.83, "effective_packed_gbs": 99.4 },
+      "resources": {
+        "vgpr": 107,
+        "lds_static_bytes": 0,
+        "lds_dynamic_bytes": 4096,
+        "spills": 0,
+        "workgroup_size": 128,
+        "waves_per_block": 4,
+        "occupancy_waves_per_simd": 9
+      },
+      "correctness": {
+        "passed": true,
+        "checks": 96,
+        "reference": "FP64 matmul of FP16-dequantised weights (tests/w4a16_ref.py)",
+        "deterministic": true
+      },
+      "provenance": {
+        "harness": "tests/w4a16_chunk_probe.py",
+        "log": "docs/w4a16-chunk-probe-output.txt",
+        "measured_utc": "2026-12-27",
+        "git_commit": "a3c3573",
+        "notes": "Validated experimental candidate (isolated module, not embedded); same-run W4A16 GEMM was 0.2212 ms (2.33x slower)."
+      }
+    }
+  ]
+}
