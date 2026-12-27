@@ -78,6 +78,9 @@ lib.bloodplugs_dev_write.restype = I32; lib.bloodplugs_dev_write.argtypes = [U64
 lib.bloodplugs_dev_read.restype = I32; lib.bloodplugs_dev_read.argtypes = [P, SZ, U64]
 lib.bloodplugs_dev_gemm_f16.restype = I32; lib.bloodplugs_dev_gemm_f16.argtypes = [U64] * 6
 lib.bloodplugs_dev_gemm_w4a16_ex.restype = I32; lib.bloodplugs_dev_gemm_w4a16_ex.argtypes = [U64] * 11
+if hasattr(lib, "bloodplugs_dev_gemm_w4a16_awq_ex"):
+    lib.bloodplugs_dev_gemm_w4a16_awq_ex.restype = I32
+    lib.bloodplugs_dev_gemm_w4a16_awq_ex.argtypes = [U64] * 12
 lib.bloodplugs_sync.restype = I32; lib.bloodplugs_sync.argtypes = []
 
 
@@ -228,13 +231,18 @@ def quantize_w4(w32: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 class NativeModel:
     def __init__(self, model_path: str, log: Log, max_t: int = CTX, w4_quant=None,
-                 awq_fused: bool = False):
+                 awq_fused: bool = False, gemm_api: str = "old",
+                 load_default_w4: bool = True):
         if int(lib.bloodplugs_init()) != 0:
             raise RuntimeError("bloodplugs_init failed")
         lib.bloodplugs_set_w4a16_enabled(1)
+        if gemm_api not in ("old", "awq"):
+            raise ValueError(f"unknown gemm_api {gemm_api}")
         self.log = log
         self.max_t = max_t
         self.awq_fused = awq_fused
+        self.gemm_api = gemm_api
+        self.load_default_w4 = load_default_w4
         self.mod = H.Mod(str(OPS_HSACO))
         self.hip = H.hip
         self.gguf = GGUFReader(model_path)
@@ -272,8 +280,14 @@ class NativeModel:
                 dwrite(p, w.astype(np.float16))
                 q8l[name] = p
             self.q8.append(q8l)
-            self.w4.append(self.build_w4_layer(l, mats))
-            self.log.line(f"loaded layer {l+1}/{LAYERS} weights (Q8-ref fp16 + W4A16 packed/scales)")
+            if load_default_w4:
+                self.w4.append(self.build_w4_layer(l, mats))
+                self.log.line(f"loaded layer {l+1}/{LAYERS} weights (Q8-ref fp16 + W4A16 packed/scales)")
+            else:
+                self.w4.append({})
+                self.w4_stats.append({})
+                self.w4_inv_scale.append({})
+                self.log.line(f"loaded layer {l+1}/{LAYERS} Q8-ref weights (default W4 skipped)")
         # reusable activation buffers for max_t
         T = max_t
         self.ids = dalloc(T * 4)
@@ -418,16 +432,20 @@ class NativeModel:
             rc = int(lib.bloodplugs_dev_gemm_f16(a_ptr, self.q8[layer][name], c_ptr, T, N, K))
         else:
             inv_ptr = self.w4_inv_scale[layer][name]
-            if inv_ptr and not pre_scaled:
-                gx = min((T * K + 255) // 256, 65535)
-                self.klaunch("eval_channel_scale_copy_kernel", gx, 256,
-                             [GP.ptr_arg(a_ptr), GP.ptr_arg(inv_ptr), GP.ptr_arg(self.scale_buf),
-                              ctypes.c_uint64(T), ctypes.c_uint64(K)])
-                a_ptr = self.scale_buf
             wp, sp, pz, mode = self.w4[layer][name]
             zp = pz if mode == 0 else self.zero_dummy
-            rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, c_ptr,
-                                                     T, N, K, 32, mode, 4))
+            if self.gemm_api == "awq" and inv_ptr and not pre_scaled:
+                rc = int(lib.bloodplugs_dev_gemm_w4a16_awq_ex(a_ptr, wp, sp, zp, inv_ptr, c_ptr,
+                                                              T, N, K, 32, mode, 4))
+            else:
+                if inv_ptr and not pre_scaled:
+                    gx = min((T * K + 255) // 256, 65535)
+                    self.klaunch("eval_channel_scale_copy_kernel", gx, 256,
+                                 [GP.ptr_arg(a_ptr), GP.ptr_arg(inv_ptr), GP.ptr_arg(self.scale_buf),
+                                  ctypes.c_uint64(T), ctypes.c_uint64(K)])
+                    a_ptr = self.scale_buf
+                rc = int(lib.bloodplugs_dev_gemm_w4a16_ex(a_ptr, wp, sp, zp, c_ptr,
+                                                         T, N, K, 32, mode, 4))
         if rc != 0:
             raise RuntimeError(f"projection {variant} layer {layer} {name} failed rc={rc}")
 

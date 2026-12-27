@@ -1,0 +1,40 @@
+W4A16 v4 candidate evaluation on untouched corpora
+started 2026-12-27T22:06:41Z
+candidates: ['combined-kl-g32', 'v4-div2-w2ptb', 'v4-div3-w2ptb-lit']
+uploaded token_embd fp16 (128256x2048) in 2.0s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 19.3s (logits buffers 2 x 1.05 GB)
+corpus wikitext103-test: 32752 predicted tokens (16 x 2048); text sha 4f3e427e4aff23ac… verified
+corpus ptb-valid: 32752 predicted tokens (16 x 2048); text sha c9fe6985fe0d4ccb… verified
+corpus gutenberg-pride-prejudice: 32752 predicted tokens (16 x 2048); text sha 67e9d40149510250… verified
+=== candidate combined-kl-g32 ===
+[combined-kl-g32 | wikitext103-test] Q8 PPL=13.8337 W4 PPL=14.4271 (delta +4.29%) KL=0.04225 top1=89.28% top5set=47.00% tailKL=0.05411 tailTop1=84.46% hiddenL15=15.16% gate strict=False lenient=False (38.9s)
+[combined-kl-g32 | ptb-valid] Q8 PPL=24.9094 W4 PPL=25.8486 (delta +3.77%) KL=0.04765 top1=87.66% top5set=45.54% tailKL=0.05745 tailTop1=83.70% hiddenL15=15.08% gate strict=False lenient=False (38.5s)
+[combined-kl-g32 | gutenberg-pride-prejudice] Q8 PPL=18.0322 W4 PPL=18.9307 (delta +4.98%) KL=0.12845 top1=81.03% top5set=28.52% tailKL=0.16428 tailTop1=73.57% hiddenL15=22.54% gate strict=False lenient=False (39.1s)
+[combined-kl-g32] greedy 6x16: mean_prefix=7.83/16 agreement=48.96% exact=2/6
+=== candidate v4-div2-w2ptb ===
+[v4-div2-w2ptb | wikitext103-test] Q8 PPL=13.8337 W4 PPL=14.5248 (delta +5.00%) KL=0.04416 top1=89.28% top5set=46.10% tailKL=0.05447 tailTop1=85.44% hiddenL15=16.01% gate strict=False lenient=False (38.3s)
+[v4-div2-w2ptb | ptb-valid] Q8 PPL=24.9094 W4 PPL=25.4616 (delta +2.22%) KL=0.04138 top1=88.13% top5set=45.94% tailKL=0.04920 tailTop1=84.49% hiddenL15=14.20% gate strict=False lenient=False (38.1s)
+[v4-div2-w2ptb | gutenberg-pride-prejudice] Q8 PPL=18.0322 W4 PPL=19.8393 (delta +10.02%) KL=0.14199 top1=80.44% top5set=27.24% tailKL=0.18398 tailTop1=72.80% hiddenL15=23.08% gate strict=False lenient=False (40.1s)
+[v4-div2-w2ptb] greedy 6x16: mean_prefix=6.33/16 agreement=45.83% exact=2/6
+=== candidate v4-div3-w2ptb-lit ===
+[v4-div3-w2ptb-lit | wikitext103-test] Q8 PPL=13.8337 W4 PPL=14.4614 (delta +4.54%) KL=0.04378 top1=89.24% top5set=46.33% tailKL=0.05601 tailTop1=84.98% hiddenL15=15.26% gate strict=False lenient=False (40.7s)
+[v4-div3-w2ptb-lit | ptb-valid] Q8 PPL=24.9094 W4 PPL=25.6592 (delta +3.01%) KL=0.03994 top1=88.87% top5set=48.51% tailKL=0.04914 tailTop1=85.38% hiddenL15=14.07% gate strict=False lenient=False (41.3s)
+[v4-div3-w2ptb-lit | gutenberg-pride-prejudice] Q8 PPL=18.0322 W4 PPL=18.9771 (delta +5.24%) KL=0.11376 top1=82.03% top5set=30.61% tailKL=0.14301 tailTop1=75.49% hiddenL15=21.48% gate strict=False lenient=False (41.0s)
+[v4-div3-w2ptb-lit] greedy 6x16: mean_prefix=5.67/16 agreement=41.67% exact=1/6
+wrote C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v4-candidates-report.json; done in 450.8s

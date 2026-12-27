@@ -1,0 +1,34 @@
+{
+  "wikitext103-test": {
+    "path": "data/v4-validation/wikitext103-test.txt",
+    "source": "WikiText-103 raw test split, HuggingFace Salesforce/wikitext wikitext-103-raw-v1/test-00000-of-00001.parquet",
+    "url": "https://huggingface.co/datasets/Salesforce/wikitext/resolve/main/wikitext-103-raw-v1/test-00000-of-00001.parquet",
+    "parquet_sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+    "parquet_size": 732610,
+    "text_sha256": "4f3e427e4aff23acff917a8a51aeae21bf12832256e26914c8fc250dcef4103c",
+    "text_size": 1290547,
+    "total_tokens": 288937,
+    "slice_tokens": 32768,
+    "slice_ids_sha256": "ee59128a1859dc623b7908273e167315f6f12685c9c3318ba1ed7d188bcf592f"
+  },
+  "gutenberg-pride-prejudice": {
+    "path": "data/v4-validation/gutenberg-pride-prejudice.txt",
+    "source": "Project Gutenberg Pride and Prejudice (1342-0.txt), Gutenberg header/footer stripped",
+    "url": "https://www.gutenberg.org/files/1342/1342-0.txt",
+    "text_sha256": "67e9d40149510250a4acf3c43fc6ef0f68d11677924e349bdda18f5456ce9c05",
+    "text_size": 752485,
+    "total_tokens": 173033,
+    "slice_tokens": 32768,
+    "slice_ids_sha256": "20d747b77929ecf23c41093b0862c21a52684355a5424af1179ac6352496599a"
+  },
+  "ptb-valid": {
+    "path": "data/v4-validation/ptb-valid.txt",
+    "source": "Penn Treebank validation split (raw text), untouched in v1-v3",
+    "url": "https://raw.githubusercontent.com/wojzaremba/lstm/master/data/ptb.valid.txt",
+    "text_sha256": "c9fe6985fe0d4ccb578183407d7668fc6066c20700cb4cf87d8ff1cc34df1bf2",
+    "text_size": 399782,
+    "total_tokens": 87133,
+    "slice_tokens": 32768,
+    "slice_ids_sha256": "0c827518456f60dea4772245f9ee05319a6836c79894f6e332a8cea14ea2ee1f"
+  }
+}

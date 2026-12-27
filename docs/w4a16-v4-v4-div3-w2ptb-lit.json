@@ -1,0 +1,1065 @@
+{
+  "format": "bloodplugs.w4a16-frozen-candidate",
+  "schema_version": 1,
+  "candidate": "v4-div3-w2ptb-lit",
+  "created_utc": "2026-12-27T22:06:32Z",
+  "status": "v4 domain-diverse calibration candidate; frozen; evaluated on untouched v4 corpora only",
+  "model": {
+    "name": "Llama 3.2 1B Instruct",
+    "file": "D:\\Llama-3.2-1B-Instruct-Q8_0.gguf",
+    "sha256": "432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3",
+    "file_size": 1321083008,
+    "weight_quant": "Q8_0"
+  },
+  "calibration": {
+    "sources": {
+      "wikitext2-train": {
+        "source": "WikiText-2 train split (raw text)",
+        "url": "https://raw.githubusercontent.com/pytorch/examples/main/word_language_model/data/wikitext-2/train.txt",
+        "text_sha256": "9e9fa1ad55b1c2c95b08e37dd8e653f638fac2c6de904b79e813611eefbc985f",
+        "text_size": 10797148,
+        "tokenizer": "Llama-3.2 tokenizer via llama.cpp llama-tokenize 1.2.0-dev build 13599",
+        "bos_added": true,
+        "full_token_count": 2470962,
+        "full_ids_sha256": "953b3191445fa64d92592cce369249482260800116c4d89afe1b9ea850104a16",
+        "calibration_token_count": 16384,
+        "calibration_ids_sha256": "9b6da6c4ee09af5be7066aa1b92f916b6aaca0e7204c6d367e7580f5292b875a",
+        "first_ids": [
+          128000,
+          720,
+          284,
+          86262,
+          88,
+          4298,
+          66416,
+          14767
+        ],
+        "note": "Calibration slice: first 16384 tokens (8 x 2048 windows) of BOS-tokenized WikiText-2 train split; disjoint from WikiText-2 test split used only for held-out evaluation."
+      },
+      "ptb-train": {
+        "slice_token_count": 8192,
+        "slice_ids_sha256": "56cfbe5792d5dce91a13180527da3bd02daa712789f28786850eaf24b9ccf615",
+        "source": "Penn Treebank train split (raw text)",
+        "url": "https://raw.githubusercontent.com/wojzaremba/lstm/master/data/ptb.train.txt",
+        "text_sha256": "fcea919f6cf83f35d4d00c6cbf08040d13d4155226340912e2fef9c9c4102cbf",
+        "text_size": 5101618,
+        "tokenizer": "Llama-3.2 via llama.cpp llama-tokenize 1.2.0-dev build 13599, BOS once",
+        "full_token_count": 1103139
+      },
+      "gutenberg-train": {
+        "slice_token_count": 4096,
+        "slice_ids_sha256": "6fb294a70c403a9bd13f5de957eb07fd181c32c2897b9b0b9be3f0f20f6a4470",
+        "source": "Project Gutenberg Moby Dick (2701-0.txt) + Adventures of Sherlock Holmes (1661-0.txt), cleaned Gutenberg header/footer, joined",
+        "books": [
+          {
+            "name": "moby",
+            "url": "https://www.gutenberg.org/files/2701/2701-0.txt",
+            "text_sha256": "f12eb530502755ef2b8f535e2ecef3e95802eab584e60ac7992ccf856256fdbe",
+            "raw_size": 1234646
+          },
+          {
+            "name": "sherlock",
+            "url": "https://www.gutenberg.org/files/1661/1661-0.txt",
+            "text_sha256": "b9c105a5c0cf9fcb37c7d0211658851ed56074519c9455d15e20f04c0c5a3174",
+            "raw_size": 607504
+          }
+        ],
+        "text_sha256": "d7952775fd88e77767afbfc13819b6f3086cd17cda07d2c7e71152456baf6662",
+        "text_size": 1822285,
+        "tokenizer": "Llama-3.2 via llama.cpp llama-tokenize 1.2.0-dev build 13599, BOS once",
+        "full_token_count": 449035
+      }
+    },
+    "windows": 8,
+    "context": 2048,
+    "tokens": 16384,
+    "composition": [
+      {
+        "domain": "wikitext2-train",
+        "source_index": 0,
+        "source_path": "wikitext2-train",
+        "token_offset": 0,
+        "tokens": 2048
+      },
+      {
+        "domain": "wikitext2-train",
+        "source_index": 1,
+        "source_path": "wikitext2-train",
+        "token_offset": 2048,
+        "tokens": 2048
+      },
+      {
+        "domain": "wikitext2-train",
+        "source_index": 2,
+        "source_path": "wikitext2-train",
+        "token_offset": 4096,
+        "tokens": 2048
+      },
+      {
+        "domain": "ptb-train",
+        "source_index": 0,
+        "source_path": "ptb-train",
+        "token_offset": 0,
+        "tokens": 2048
+      },
+      {
+        "domain": "ptb-train",
+        "source_index": 1,
+        "source_path": "ptb-train",
+        "token_offset": 2048,
+        "tokens": 2048
+      },
+      {
+        "domain": "ptb-train",
+        "source_index": 2,
+        "source_path": "ptb-train",
+        "token_offset": 4096,
+        "tokens": 2048
+      },
+      {
+        "domain": "gutenberg-train",
+        "source_index": 0,
+        "source_path": "gutenberg-train",
+        "token_offset": 0,
+        "tokens": 2048
+      },
+      {
+        "domain": "gutenberg-train",
+        "source_index": 1,
+        "source_path": "gutenberg-train",
+        "token_offset": 2048,
+        "tokens": 2048
+      }
+    ],
+    "training_only": true,
+    "note": "training splits/calibration books only; no evaluation corpus (WikiText-2 test/valid, PTB test, WikiText-103 test, Gutenberg Pride and Prejudice) is read",
+    "token_tail_weighting": {
+      "tail_fraction_target": 0.1,
+      "tail_weight": 3.0,
+      "tail_weight_normalized_after_mean": 1.0,
+      "nll_threshold": 7.391249418258667,
+      "tail_tokens": 1638,
+      "total_scored_tokens": 16376,
+      "tail_token_fraction": 0.10002442598925257,
+      "nll_min": 1.6689286894688848e-06,
+      "nll_median": 1.9805766940116882,
+      "nll_p90": 7.391249418258667,
+      "nll_max": 20.09345817565918,
+      "mean_weight_before_normalize": 1.199951171875,
+      "tail_composition_by_domain": {
+        "wikitext2-train": {
+          "windows": 3,
+          "tokens": 6144,
+          "tail_tokens_gt1": 503
+        },
+        "ptb-train": {
+          "windows": 3,
+          "tokens": 6144,
+          "tail_tokens_gt1": 663
+        },
+        "gutenberg-train": {
+          "windows": 2,
+          "tokens": 4096,
+          "tail_tokens_gt1": 472
+        }
+      }
+    },
+    "split_role": "training data only; mixed domain training windows"
+  },
+  "frozen_parameters": {
+    "runtime_format": "asymmetric mode 0 G=32: canonical pair-interleaved 4-bit nibbles + transposed fp16 scales/zeros + per-input-channel fp16 AWQ inverse scales",
+    "mode": 0,
+    "group_size": 32,
+    "bit_width": 4,
+    "awq": {
+      "alpha_grid": [
+        0.0,
+        0.1,
+        0.2,
+        0.3,
+        0.4,
+        0.5,
+        0.6,
+        0.7,
+        0.8,
+        0.9,
+        1.0
+      ],
+      "formula": "s_j = a_j^alpha / w_j^(1-alpha), geometric-mean normalised, clipped [0.1,10]",
+      "objective": "calibration diagonal-activation output-error proxy"
+    },
+    "gptq": {
+      "block": 128,
+      "damp_pct": 0.01,
+      "fit": "tailmse two-stage asymmetric group MSE",
+      "alphas": [
+        0.85,
+        0.9,
+        0.95,
+        1.0,
+        1.05
+      ],
+      "z_offsets": [
+        -1,
+        0,
+        1
+      ],
+      "hessian": "tail-token-weighted mixed-domain calibration Hessian; scaled inverse diag(s) Hinv diag(s)"
+    },
+    "tail_weights": {
+      "tail_fraction": 0.1,
+      "tail_weight": 3.0,
+      "source": "pooled calibration-split Q8_0 NLL top decile, normalized mean 1"
+    }
+  },
+  "awq_per_matrix": [
+    {
+      "layer": 0,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.011440523038598218,
+      "scale_min": 0.784997284412384,
+      "scale_max": 3.6106269359588623,
+      "scale_gmean": 1.0000000003646488
+    },
+    {
+      "layer": 0,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.004922807333662597,
+      "scale_min": 0.2561625838279724,
+      "scale_max": 1.6638926267623901,
+      "scale_gmean": 1.0000000005260348
+    },
+    {
+      "layer": 0,
+      "projection": "o",
+      "alpha": 0.4,
+      "objective": 0.0014003366479602808,
+      "scale_min": 0.4561826288700104,
+      "scale_max": 3.609776258468628,
+      "scale_gmean": 0.9999999995783451
+    },
+    {
+      "layer": 0,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.016954015883081656,
+      "scale_min": 0.10000009834766388,
+      "scale_max": 1.8118650913238525,
+      "scale_gmean": 1.0002547005982183
+    },
+    {
+      "layer": 0,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.00382998725861969,
+      "scale_min": 0.24955156445503235,
+      "scale_max": 2.0886964797973633,
+      "scale_gmean": 0.9999999995583753
+    },
+    {
+      "layer": 1,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.00044399647997086795,
+      "scale_min": 0.8037881255149841,
+      "scale_max": 9.999990463256836,
+      "scale_gmean": 0.9999274876817861
+    },
+    {
+      "layer": 1,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005267831699980449,
+      "scale_min": 0.24298787117004395,
+      "scale_max": 1.8344402313232422,
+      "scale_gmean": 0.9999999996985725
+    },
+    {
+      "layer": 1,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0018300426160031457,
+      "scale_min": 0.5516743063926697,
+      "scale_max": 3.1023736000061035,
+      "scale_gmean": 0.9999999998299689
+    },
+    {
+      "layer": 1,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.008577870987379247,
+      "scale_min": 0.10000009834766388,
+      "scale_max": 2.141606569290161,
+      "scale_gmean": 1.0003323304538554
+    },
+    {
+      "layer": 1,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.00371180598644182,
+      "scale_min": 0.25522249937057495,
+      "scale_max": 2.0422894954681396,
+      "scale_gmean": 0.9999999999375201
+    },
+    {
+      "layer": 2,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.01252495272975258,
+      "scale_min": 0.6663538813591003,
+      "scale_max": 3.364095687866211,
+      "scale_gmean": 0.9999999995262046
+    },
+    {
+      "layer": 2,
+      "projection": "gate",
+      "alpha": 0.4,
+      "objective": 0.005458778832811045,
+      "scale_min": 0.20521236956119537,
+      "scale_max": 1.8832112550735474,
+      "scale_gmean": 0.9999999996749294
+    },
+    {
+      "layer": 2,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0016710661995444792,
+      "scale_min": 0.5957792401313782,
+      "scale_max": 2.672832727432251,
+      "scale_gmean": 1.0000000010436165
+    },
+    {
+      "layer": 2,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.008497166206842204,
+      "scale_min": 0.10000009834766388,
+      "scale_max": 2.4472930431365967,
+      "scale_gmean": 1.0006127354188392
+    },
+    {
+      "layer": 2,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0032952833865971436,
+      "scale_min": 0.4608074724674225,
+      "scale_max": 2.7323269844055176,
+      "scale_gmean": 1.000000001105571
+    },
+    {
+      "layer": 3,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.012001873206999272,
+      "scale_min": 0.6640728712081909,
+      "scale_max": 3.235482692718506,
+      "scale_gmean": 1.0000000004615328
+    },
+    {
+      "layer": 3,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.0064879821121083345,
+      "scale_min": 0.36225998401641846,
+      "scale_max": 1.5269877910614014,
+      "scale_gmean": 0.9999999999708118
+    },
+    {
+      "layer": 3,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0022882273650054515,
+      "scale_min": 0.5122976899147034,
+      "scale_max": 2.590977907180786,
+      "scale_gmean": 1.0000000012738406
+    },
+    {
+      "layer": 3,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.008540882276236443,
+      "scale_min": 0.49248671531677246,
+      "scale_max": 2.5127170085906982,
+      "scale_gmean": 0.9999999994642659
+    },
+    {
+      "layer": 3,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0031455749012925124,
+      "scale_min": 0.3602496087551117,
+      "scale_max": 2.517854928970337,
+      "scale_gmean": 0.9999999999852613
+    },
+    {
+      "layer": 4,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.012050508836016046,
+      "scale_min": 0.6890221834182739,
+      "scale_max": 2.3806214332580566,
+      "scale_gmean": 0.9999999997218424
+    },
+    {
+      "layer": 4,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.006884733600229991,
+      "scale_min": 0.486666202545166,
+      "scale_max": 1.6381884813308716,
+      "scale_gmean": 0.9999999993678924
+    },
+    {
+      "layer": 4,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0022182190248097285,
+      "scale_min": 0.4816115200519562,
+      "scale_max": 2.392613172531128,
+      "scale_gmean": 0.9999999999039654
+    },
+    {
+      "layer": 4,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.008219017688442975,
+      "scale_min": 0.552382230758667,
+      "scale_max": 2.7689969539642334,
+      "scale_gmean": 0.9999999991891124
+    },
+    {
+      "layer": 4,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.003075234639710696,
+      "scale_min": 0.5061661005020142,
+      "scale_max": 2.6109373569488525,
+      "scale_gmean": 1.0000000003785454
+    },
+    {
+      "layer": 5,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.01182318961603545,
+      "scale_min": 0.6565553545951843,
+      "scale_max": 3.3594748973846436,
+      "scale_gmean": 0.999999999823121
+    },
+    {
+      "layer": 5,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005981568974636265,
+      "scale_min": 0.44206467270851135,
+      "scale_max": 1.703260898590088,
+      "scale_gmean": 0.9999999995209296
+    },
+    {
+      "layer": 5,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0017453477518706744,
+      "scale_min": 0.4899742603302002,
+      "scale_max": 3.1645469665527344,
+      "scale_gmean": 1.0000000004708904
+    },
+    {
+      "layer": 5,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007177075861641301,
+      "scale_min": 0.5195885896682739,
+      "scale_max": 2.5080952644348145,
+      "scale_gmean": 1.0000000001829898
+    },
+    {
+      "layer": 5,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0030836457765335804,
+      "scale_min": 0.49341848492622375,
+      "scale_max": 2.752521276473999,
+      "scale_gmean": 1.0000000004749936
+    },
+    {
+      "layer": 6,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.011998992668104285,
+      "scale_min": 0.6390781402587891,
+      "scale_max": 2.804680585861206,
+      "scale_gmean": 0.9999999998363843
+    },
+    {
+      "layer": 6,
+      "projection": "gate",
+      "alpha": 0.4,
+      "objective": 0.0056284781631120925,
+      "scale_min": 0.9002844095230103,
+      "scale_max": 2.1890041828155518,
+      "scale_gmean": 1.0000000009498706
+    },
+    {
+      "layer": 6,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0020144567471726315,
+      "scale_min": 0.6374140977859497,
+      "scale_max": 2.560598611831665,
+      "scale_gmean": 0.9999999995090565
+    },
+    {
+      "layer": 6,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007411684623297123,
+      "scale_min": 0.5982481837272644,
+      "scale_max": 2.3827273845672607,
+      "scale_gmean": 1.0000000001283875
+    },
+    {
+      "layer": 6,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0029567925486166276,
+      "scale_min": 0.8934156894683838,
+      "scale_max": 3.0733578205108643,
+      "scale_gmean": 0.9999999998381601
+    },
+    {
+      "layer": 7,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.012406457971912168,
+      "scale_min": 0.6423082947731018,
+      "scale_max": 2.868924617767334,
+      "scale_gmean": 1.0000000004933824
+    },
+    {
+      "layer": 7,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005395472760402249,
+      "scale_min": 0.9167402982711792,
+      "scale_max": 1.8478118181228638,
+      "scale_gmean": 0.9999999988269886
+    },
+    {
+      "layer": 7,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.002084739904957743,
+      "scale_min": 0.44921740889549255,
+      "scale_max": 2.781543254852295,
+      "scale_gmean": 1.0000000000419897
+    },
+    {
+      "layer": 7,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.0077424199496310435,
+      "scale_min": 0.5967543721199036,
+      "scale_max": 2.6627197265625,
+      "scale_gmean": 0.9999999998153831
+    },
+    {
+      "layer": 7,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.003154474792806666,
+      "scale_min": 0.8860337138175964,
+      "scale_max": 2.9120700359344482,
+      "scale_gmean": 0.9999999996177172
+    },
+    {
+      "layer": 8,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.011892022411545562,
+      "scale_min": 0.6590480208396912,
+      "scale_max": 2.800274610519409,
+      "scale_gmean": 0.9999999997841653
+    },
+    {
+      "layer": 8,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005248754094746462,
+      "scale_min": 0.9061313271522522,
+      "scale_max": 1.7633317708969116,
+      "scale_gmean": 1.0000000006014143
+    },
+    {
+      "layer": 8,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.00199128315274426,
+      "scale_min": 0.5209605693817139,
+      "scale_max": 2.462229013442993,
+      "scale_gmean": 0.999999999153877
+    },
+    {
+      "layer": 8,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007293323156706623,
+      "scale_min": 0.591925859451294,
+      "scale_max": 2.9116034507751465,
+      "scale_gmean": 1.000000000070317
+    },
+    {
+      "layer": 8,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0030738858237208335,
+      "scale_min": 0.8813199996948242,
+      "scale_max": 2.778592586517334,
+      "scale_gmean": 1.0000000004761413
+    },
+    {
+      "layer": 9,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.012161995567167707,
+      "scale_min": 0.5612131357192993,
+      "scale_max": 2.942922830581665,
+      "scale_gmean": 1.0000000005848109
+    },
+    {
+      "layer": 9,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005745252199500017,
+      "scale_min": 0.9155952334403992,
+      "scale_max": 1.8945305347442627,
+      "scale_gmean": 1.0000000000115932
+    },
+    {
+      "layer": 9,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.002431018459336861,
+      "scale_min": 0.3354214131832123,
+      "scale_max": 2.9483931064605713,
+      "scale_gmean": 0.9999999990316853
+    },
+    {
+      "layer": 9,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.009016047647151642,
+      "scale_min": 0.5262131094932556,
+      "scale_max": 2.474998950958252,
+      "scale_gmean": 0.9999999998205424
+    },
+    {
+      "layer": 9,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0032962180542723753,
+      "scale_min": 0.8834781646728516,
+      "scale_max": 2.6235263347625732,
+      "scale_gmean": 1.0000000007465115
+    },
+    {
+      "layer": 10,
+      "projection": "down",
+      "alpha": 0.3,
+      "objective": 0.012802369434549026,
+      "scale_min": 0.6355499625205994,
+      "scale_max": 3.3912651538848877,
+      "scale_gmean": 0.9999999999968506
+    },
+    {
+      "layer": 10,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.00566637830708995,
+      "scale_min": 0.911115825176239,
+      "scale_max": 1.6621958017349243,
+      "scale_gmean": 0.9999999996805518
+    },
+    {
+      "layer": 10,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.002178240477903263,
+      "scale_min": 0.4327978491783142,
+      "scale_max": 2.312791109085083,
+      "scale_gmean": 0.9999999998037928
+    },
+    {
+      "layer": 10,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.005929433496257487,
+      "scale_min": 0.4801384210586548,
+      "scale_max": 3.2321059703826904,
+      "scale_gmean": 0.9999999991642704
+    },
+    {
+      "layer": 10,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0034209992767942855,
+      "scale_min": 0.8887179493904114,
+      "scale_max": 2.3514723777770996,
+      "scale_gmean": 0.9999999999573482
+    },
+    {
+      "layer": 11,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.011881450198189605,
+      "scale_min": 0.7336888313293457,
+      "scale_max": 3.745577096939087,
+      "scale_gmean": 1.0000000004775516
+    },
+    {
+      "layer": 11,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.00570004278926356,
+      "scale_min": 0.909479558467865,
+      "scale_max": 1.8648736476898193,
+      "scale_gmean": 0.9999999996544681
+    },
+    {
+      "layer": 11,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0024429287070616666,
+      "scale_min": 0.5944231748580933,
+      "scale_max": 3.095658779144287,
+      "scale_gmean": 0.9999999996678157
+    },
+    {
+      "layer": 11,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007217115948441768,
+      "scale_min": 0.45138201117515564,
+      "scale_max": 2.712162494659424,
+      "scale_gmean": 0.9999999992825921
+    },
+    {
+      "layer": 11,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.0035691820228697557,
+      "scale_min": 0.8945499062538147,
+      "scale_max": 2.342115640640259,
+      "scale_gmean": 1.0000000001315288
+    },
+    {
+      "layer": 12,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.011518864198779004,
+      "scale_min": 0.792156457901001,
+      "scale_max": 4.514697074890137,
+      "scale_gmean": 0.99999999991663
+    },
+    {
+      "layer": 12,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.005728404264255535,
+      "scale_min": 0.9096783995628357,
+      "scale_max": 2.049088716506958,
+      "scale_gmean": 0.9999999998755247
+    },
+    {
+      "layer": 12,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.00222975553121761,
+      "scale_min": 0.5776036381721497,
+      "scale_max": 3.1315855979919434,
+      "scale_gmean": 0.9999999997383958
+    },
+    {
+      "layer": 12,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007141539477338657,
+      "scale_min": 0.44556424021720886,
+      "scale_max": 2.775399684906006,
+      "scale_gmean": 1.000000000765297
+    },
+    {
+      "layer": 12,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.003838786629263815,
+      "scale_min": 0.896719753742218,
+      "scale_max": 2.316086769104004,
+      "scale_gmean": 0.9999999998561637
+    },
+    {
+      "layer": 13,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.011175867441855617,
+      "scale_min": 0.7791541218757629,
+      "scale_max": 5.924635410308838,
+      "scale_gmean": 1.0000000005335223
+    },
+    {
+      "layer": 13,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.0056540929609468875,
+      "scale_min": 0.8672164678573608,
+      "scale_max": 2.066077470779419,
+      "scale_gmean": 1.0000000000846834
+    },
+    {
+      "layer": 13,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.0027671460628931836,
+      "scale_min": 0.5182895660400391,
+      "scale_max": 3.7393717765808105,
+      "scale_gmean": 0.999999999016253
+    },
+    {
+      "layer": 13,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.006295719399435171,
+      "scale_min": 0.4302835464477539,
+      "scale_max": 3.020846128463745,
+      "scale_gmean": 1.0000000010457677
+    },
+    {
+      "layer": 13,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.004141523764303611,
+      "scale_min": 0.8640874624252319,
+      "scale_max": 2.085120439529419,
+      "scale_gmean": 1.0000000002643816
+    },
+    {
+      "layer": 14,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.008923109597830658,
+      "scale_min": 0.7421003580093384,
+      "scale_max": 6.086380958557129,
+      "scale_gmean": 0.999999999836489
+    },
+    {
+      "layer": 14,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.006142568280771067,
+      "scale_min": 0.8916878700256348,
+      "scale_max": 1.7569048404693604,
+      "scale_gmean": 1.0000000012685224
+    },
+    {
+      "layer": 14,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.004127616327748975,
+      "scale_min": 0.608483076095581,
+      "scale_max": 4.114963054656982,
+      "scale_gmean": 0.9999999997316839
+    },
+    {
+      "layer": 14,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.007653562274682592,
+      "scale_min": 0.42162784934043884,
+      "scale_max": 2.6363370418548584,
+      "scale_gmean": 1.000000000512403
+    },
+    {
+      "layer": 14,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.004266151803591734,
+      "scale_min": 0.8802106976509094,
+      "scale_max": 1.6126927137374878,
+      "scale_gmean": 0.9999999997540086
+    },
+    {
+      "layer": 15,
+      "projection": "down",
+      "alpha": 0.4,
+      "objective": 0.006211554205270158,
+      "scale_min": 0.5752252340316772,
+      "scale_max": 5.308940887451172,
+      "scale_gmean": 0.9999999997765805
+    },
+    {
+      "layer": 15,
+      "projection": "gate",
+      "alpha": 0.3,
+      "objective": 0.006894120724005814,
+      "scale_min": 0.7102241516113281,
+      "scale_max": 1.6638264656066895,
+      "scale_gmean": 1.0000000002702596
+    },
+    {
+      "layer": 15,
+      "projection": "o",
+      "alpha": 0.3,
+      "objective": 0.00417872409489017,
+      "scale_min": 0.6289271712303162,
+      "scale_max": 6.194547176361084,
+      "scale_gmean": 0.9999999994677429
+    },
+    {
+      "layer": 15,
+      "projection": "qkv",
+      "alpha": 0.4,
+      "objective": 0.00814560989863891,
+      "scale_min": 0.37735816836357117,
+      "scale_max": 2.444754123687744,
+      "scale_gmean": 0.9999999997142438
+    },
+    {
+      "layer": 15,
+      "projection": "up",
+      "alpha": 0.3,
+      "objective": 0.00521934065337603,
+      "scale_min": 0.6900084614753723,
+      "scale_max": 1.4832395315170288,
+      "scale_gmean": 0.9999999996928096
+    }
+  ],
+  "awq_alpha_histogram": {
+    "0.0": 0,
+    "0.1": 0,
+    "0.2": 0,
+    "0.3": 51,
+    "0.4": 29,
+    "0.5": 0,
+    "0.6": 0,
+    "0.7": 0,
+    "0.8": 0,
+    "0.9": 0,
+    "1.0": 0
+  },
+  "artifact": {
+    "directory": "build/w4a16_v4/v4-div3-w2ptb-lit",
+    "note": "binary artifact under git-ignored build/; regenerated deterministically by tests/w4a16_v4_calibrate.py",
+    "layers": [
+      {
+        "layer": 0,
+        "file": "layer_00.pkl",
+        "sha256": "63362353e2f9cb2a566df7f7aaef157cce1687dde6c53615ea3170827ba03e37",
+        "bytes": 38082741
+      },
+      {
+        "layer": 1,
+        "file": "layer_01.pkl",
+        "sha256": "d71773b2eea4fde99e42f55254b08dfbe5316f38deaa822938229ad656860467",
+        "bytes": 38082741
+      },
+      {
+        "layer": 2,
+        "file": "layer_02.pkl",
+        "sha256": "8056f9919e5df5971db246acec7e555cc306d2112b5bf8825043d18cce188546",
+        "bytes": 38082741
+      },
+      {
+        "layer": 3,
+        "file": "layer_03.pkl",
+        "sha256": "e2b72538f48bb235344ef0f6267a1ad566d2cc4c054df5f1077023eb3f3c803a",
+        "bytes": 38082741
+      },
+      {
+        "layer": 4,
+        "file": "layer_04.pkl",
+        "sha256": "bce15f66495a7c9d9a94888f36c9a70149c1df8aded51d057e5c7990f841e5af",
+        "bytes": 38082741
+      },
+      {
+        "layer": 5,
+        "file": "layer_05.pkl",
+        "sha256": "0db287cbb98487d6f7c41b15d08b1e6dde826680368e746eeb498e02df377405",
+        "bytes": 38082741
+      },
+      {
+        "layer": 6,
+        "file": "layer_06.pkl",
+        "sha256": "08d523dd9f41021f59b97b108d43c7b988fd73776871b688adecdb8983e58c1c",
+        "bytes": 38082741
+      },
+      {
+        "layer": 7,
+        "file": "layer_07.pkl",
+        "sha256": "e05183eb121ac74c0353bea990fe552552cfd3a95c1a6873a60a08072f291cce",
+        "bytes": 38082741
+      },
+      {
+        "layer": 8,
+        "file": "layer_08.pkl",
+        "sha256": "6e57d436e4dd4b21b51881722aec3f75bddf1c913e83e6d99c119b950a63d1b1",
+        "bytes": 38082741
+      },
+      {
+        "layer": 9,
+        "file": "layer_09.pkl",
+        "sha256": "7787fcf795b9821ce9d1ec399b25c53029eb3bf6e79c37666b09f5187bfccb29",
+        "bytes": 38082741
+      },
+      {
+        "layer": 10,
+        "file": "layer_10.pkl",
+        "sha256": "7e0c8f633ad120409810ae89b93fb58d473bf1731464e3cbbb11a739f55ebbeb",
+        "bytes": 38082741
+      },
+      {
+        "layer": 11,
+        "file": "layer_11.pkl",
+        "sha256": "a24d81bef18da456bd31be28b3fe48e8777ceb9705dc1a0a2104bf011e3b6389",
+        "bytes": 38082741
+      },
+      {
+        "layer": 12,
+        "file": "layer_12.pkl",
+        "sha256": "05ad4da7009da12218ec1cc1e8aecef22926a633f9846acf876a04af20a99ce2",
+        "bytes": 38082741
+      },
+      {
+        "layer": 13,
+        "file": "layer_13.pkl",
+        "sha256": "8beb5ec36c5ce278942ef8fdd1064d45950978ba740024cc4d54dab9870d3f57",
+        "bytes": 38082741
+      },
+      {
+        "layer": 14,
+        "file": "layer_14.pkl",
+        "sha256": "019f0ec81c2add1e4c2c279f4f2b3877784ed2cef4ea6a12b38e67db4c16d09e",
+        "bytes": 38082741
+      },
+      {
+        "layer": 15,
+        "file": "layer_15.pkl",
+        "sha256": "b3f2627c1274e3a9b7e6fe914e42641be39d0f8582179d70c1762d89777abfdb",
+        "bytes": 38082741
+      }
+    ],
+    "total_bytes": 609323856,
+    "combined_layer_digest_sha256": "31a482c1f5c036d2f394d6d6a05574741bc12c8e13d71b212d2ccb0ae02249ee"
+  },
+  "production_unchanged": {
+    "kernel_engine": true,
+    "selector": true,
+    "int4_c8_blob": true,
+    "w4a16_blob": true
+  },
+  "provenance": {
+    "gpu": "AMD Radeon RX 6700 XT gfx1031",
+    "toolchain": "ROCm 10, AMD clang 24.0.0git; bloodplugs.dll; tests/w4a16_v4_calibrate.py; tests/w4a16_quant_v2.py",
+    "git_commit": "b719cf9"
+  }
+}

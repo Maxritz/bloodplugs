@@ -1,0 +1,37 @@
+W4A16 v4 workstream C: full model path validation via .w4awq archive/loader + AWQ plugin API/fused ops
+started 2026-12-27T22:14:30Z
+archive: 80 tensors, 608745072 B, load+verify=0.52s, load nohash=0.27s, convert=0.29s
+initialising native model (Q8 reference + buffers; default W4 skipped) ...
+uploaded token_embd fp16 (128256x2048) in 2.0s
+loaded layer 1/16 Q8-ref weights (default W4 skipped)
+loaded layer 2/16 Q8-ref weights (default W4 skipped)
+loaded layer 3/16 Q8-ref weights (default W4 skipped)
+loaded layer 4/16 Q8-ref weights (default W4 skipped)
+loaded layer 5/16 Q8-ref weights (default W4 skipped)
+loaded layer 6/16 Q8-ref weights (default W4 skipped)
+loaded layer 7/16 Q8-ref weights (default W4 skipped)
+loaded layer 8/16 Q8-ref weights (default W4 skipped)
+loaded layer 9/16 Q8-ref weights (default W4 skipped)
+loaded layer 10/16 Q8-ref weights (default W4 skipped)
+loaded layer 11/16 Q8-ref weights (default W4 skipped)
+loaded layer 12/16 Q8-ref weights (default W4 skipped)
+loaded layer 13/16 Q8-ref weights (default W4 skipped)
+loaded layer 14/16 Q8-ref weights (default W4 skipped)
+loaded layer 15/16 Q8-ref weights (default W4 skipped)
+loaded layer 16/16 Q8-ref weights (default W4 skipped)
+model + buffers ready in 9.4s (logits buffers 2 x 1.05 GB)
+setup: model_init=16.41s, w4awq_upload=0.16s; GPU used init/upload=5497.5/6101.5 MB; RSS init/upload=2703/2705 MB
+model-path parity awq_kernel vs fused_ops logits: max_abs_diff=0, non_equal=0/262668288, bit_exact=True
+[awq_kernel | wikitext103-test] Q8 PPL=13.8337 W4 PPL=14.4271 (delta +4.29%) KL=0.04225 top1=89.28% top5set=47.00% tailKL=0.05411 hiddenL15=15.16% gate strict=False lenient=False (38.8s)
+[fused_ops | wikitext103-test] Q8 PPL=13.8337 W4 PPL=14.4271 (delta +4.29%) KL=0.04225 top1=89.28% top5set=47.00% tailKL=0.05411 hiddenL15=15.16% gate strict=False lenient=False (38.6s)
+[awq_kernel | ptb-valid] Q8 PPL=24.9094 W4 PPL=25.8486 (delta +3.77%) KL=0.04765 top1=87.66% top5set=45.54% tailKL=0.05745 hiddenL15=15.08% gate strict=False lenient=False (38.8s)
+[fused_ops | ptb-valid] Q8 PPL=24.9094 W4 PPL=25.8486 (delta +3.77%) KL=0.04765 top1=87.66% top5set=45.54% tailKL=0.05745 hiddenL15=15.08% gate strict=False lenient=False (39.1s)
+[awq_kernel | gutenberg-pride-prejudice] Q8 PPL=18.0322 W4 PPL=18.9307 (delta +4.98%) KL=0.12845 top1=81.03% top5set=28.52% tailKL=0.16428 hiddenL15=22.54% gate strict=False lenient=False (40.7s)
+[fused_ops | gutenberg-pride-prejudice] Q8 PPL=18.0322 W4 PPL=18.9307 (delta +4.98%) KL=0.12845 top1=81.03% top5set=28.52% tailKL=0.16428 hiddenL15=22.54% gate strict=False lenient=False (39.5s)
+[awq_kernel] greedy 6x16: mean_prefix=7.83/16 agreement=48.96% exact=2/6 (19.6s)
+W4 full forward M=1: awq_kernel=62.149 ms (16.1 tok/s) fused_ops=60.341 ms (16.6 tok/s) var=7.1%/8.5%
+W4 full forward M=8: awq_kernel=76.519 ms (104.5 tok/s) fused_ops=77.916 ms (102.7 tok/s) var=8.4%/7.6%
+W4 full forward M=128: awq_kernel=89.543 ms (1429.5 tok/s) fused_ops=86.709 ms (1476.2 tok/s) var=5.2%/5.7%
+W4 full forward M=512: awq_kernel=168.184 ms (3044.3 tok/s) fused_ops=164.712 ms (3108.5 tok/s) var=13.4%/5.6%
+memory: GPU total=12868.1 MB, used after init=5497.48736, after upload=6101.467136, peak forward=6101.467136 MB; system RSS after upload=2705 MB, peak working set=6925 MB
+wrote C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v4-model-path-report.json; done in 304.0s

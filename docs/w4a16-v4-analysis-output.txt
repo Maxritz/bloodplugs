@@ -1,0 +1,33 @@
+W4A16 v4 workstream A: PTB domain-shift diagnostic on frozen v3 combined-kl-g32
+started 2026-12-27T21:38:46Z
+uploaded token_embd fp16 (128256x2048) in 1.8s
+loaded layer 1/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 2/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 3/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 4/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 5/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 6/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 7/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 8/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 9/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 10/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 11/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 12/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 13/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 14/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 15/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+loaded layer 16/16 weights (Q8-ref fp16 + W4A16 packed/scales)
+model + buffers ready in 19.6s (logits buffers 2 x 1.05 GB)
+PTB per-token quality collected (32752 rows) in 20.0s
+activation second moments collected (cal/valid/PTB) in 96.5s
+PTB token surface classes: mixed:0.0848/top1 72.7%/n=22, punctuation:0.0348/top1 92.6%/n=4211, whitespace:0.0474/top1 89.3%/n=1201, word_continuation:0.0362/top1 95.5%/n=3478, word_start:0.0534/top1 86.0%/n=23840
+PTB calibration-frequency classes: common_ge50:0.0350/top1 91.2%/n=13290, mid_5_49:0.0495/top1 85.7%/n=4354, rare_1_4:0.0567/top1 86.2%/n=5884, unseen_in_cal:0.0640/top1 85.5%/n=9224
+wrote C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-v4-analysis-report.json
+activation shift by projection (normalized PTB/cal channel ratio median/p95/max, frac>2, cosine mean):
+  qkv : med=1.005 p95=1.31 max=3.0 frac>2=0.2% cosine=0.9817
+  o   : med=0.950 p95=1.97 max=40.0 frac>2=4.8% cosine=0.9503
+  gate: med=0.993 p95=1.34 max=3.3 frac>2=0.3% cosine=0.9628
+  up  : med=0.993 p95=1.34 max=3.3 frac>2=0.3% cosine=0.9628
+  down: med=0.966 p95=2.01 max=172.7 frac>2=5.1% cosine=0.9365
+PTB vs WT-valid projection error delta (pp): qkv:+0.16, o:+0.29, gate:+0.46, up:+0.59, down:+0.52
+done in 151.3s
