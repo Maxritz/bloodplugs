@@ -1,0 +1,23 @@
+init: 0 err: ok
+== SCMU API (load_a -> load_b -> multiply_accumulate -> commit) ==
+  SCMU mode=I4 130x70x64: OK exact kernel=0.1545 ms
+  SCMU mode=I4 256x256x256: OK exact kernel=0.0025 ms
+  SCMU mode=I8 130x70x64: OK exact kernel=0.0424 ms
+  SCMU mode=I8 256x256x256: OK exact kernel=0.0259 ms
+  SCMU mode=I16 130x70x64: OK exact kernel=0.0018 ms
+  SCMU mode=I16 256x256x256: OK exact kernel=0.0200 ms
+  SCMU mode=F16 130x70x64: OK rel=3.44e-07 kernel=0.0074 ms
+  SCMU mode=F16 256x256x256: OK rel=7.09e-07 kernel=0.0399 ms
+== First experiment: cooperative SDOT8, one vs multiple accumulator groups ==
+static resources (from build/gemm_gfx1031.s):
+  kernel                        thr  VGPR   LDS B waves/blk  occ waves/SIMD     % SDOT8(static) ds_read(static)  layout
+  gemm_nt_i4_kernel             128   117   17408         4               7  43.8           512              48  4 groups/lane (4x8 = 32 acc)
+  gemm_nt_i4_coop1_kernel       512    86    8704        16              11  68.8           128              40  1 group/lane (1x8 = 8 acc)
+  note: baseline reads 3 ds_read_b128 per 32 dots (0.094 LDS instr/dot); coop1 reads 1 ds_read_b32 + 2 ds_read_b128 per 8 dots (0.375, 4x)
+           shape | baseline ms   TOPS  %peak |  coop1 ms   TOPS  %peak | baseline/coop1
+     512x512x512 |      0.0204  13.16  13.3% |    0.0632   4.25   4.3% |         0.32x
+  1024x1024x1024 |      0.0454  47.30  47.6% |    0.2169   9.90  10.0% |         0.21x
+  2048x2048x2048 |      0.2447  70.21  70.7% |    1.1598  14.81  14.9% |         0.21x
+  3072x3072x3072 |      0.7005  82.77  83.4% |    3.5249  16.45  16.6% |         0.20x
+  4096x4096x4096 |      1.9391  70.88  71.4% |    7.9727  17.24  17.4% |         0.24x
+RESULT: PASS

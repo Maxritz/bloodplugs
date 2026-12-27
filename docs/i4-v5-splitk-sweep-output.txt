@@ -1,0 +1,54 @@
+-- 128x4096x4096 (c8 blocks=32) --
+  c8      92.82 us   46.27 TOPS  vs c8 1.00x
+  s2     117.10 us   36.68 TOPS  vs c8 0.79x
+  s3     103.24 us   41.60 TOPS  vs c8 0.90x
+  s4     112.73 us   38.10 TOPS  vs c8 0.82x
+  s5     114.83 us   37.40 TOPS  vs c8 0.81x
+  s6     121.81 us   35.26 TOPS  vs c8 0.76x
+  s8     139.07 us   30.88 TOPS  vs c8 0.67x
+  s10    142.30 us   30.18 TOPS  vs c8 0.65x
+-- 128x4096x11008 (c8 blocks=32) --
+  c8     198.92 us   58.03 TOPS  vs c8 1.00x
+  s2     208.29 us   55.42 TOPS  vs c8 0.96x
+  s3     184.89 us   62.43 TOPS  vs c8 1.08x
+  s4     190.77 us   60.51 TOPS  vs c8 1.04x
+  s5     185.00 us   62.39 TOPS  vs c8 1.08x
+  s6     189.97 us   60.76 TOPS  vs c8 1.05x
+  s8     193.64 us   59.61 TOPS  vs c8 1.03x
+  s10    200.44 us   57.59 TOPS  vs c8 0.99x
+-- 128x11008x4096 (c8 blocks=86) --
+  c8     295.25 us   39.10 TOPS  vs c8 1.00x
+  s2     248.06 us   46.53 TOPS  vs c8 1.19x
+  s3     246.39 us   46.85 TOPS  vs c8 1.20x
+  s4     251.20 us   45.95 TOPS  vs c8 1.18x
+  s5     275.79 us   41.85 TOPS  vs c8 1.07x
+  s6     339.28 us   34.02 TOPS  vs c8 0.87x
+  s8     545.22 us   21.17 TOPS  vs c8 0.54x
+  s10    986.29 us   11.70 TOPS  vs c8 0.30x
+-- 256x4096x4096 (c8 blocks=64) --
+  c8     181.85 us   47.24 TOPS  vs c8 1.00x
+  s2     188.17 us   45.65 TOPS  vs c8 0.97x
+  s3     184.86 us   46.47 TOPS  vs c8 0.98x
+  s4     193.65 us   44.36 TOPS  vs c8 0.94x
+  s5     197.14 us   43.57 TOPS  vs c8 0.92x
+  s6     210.62 us   40.78 TOPS  vs c8 0.86x
+  s8     248.36 us   34.59 TOPS  vs c8 0.73x
+  s10    256.78 us   33.45 TOPS  vs c8 0.71x
+-- 512x4096x4096 (c8 blocks=128) --
+  c8     466.16 us   36.85 TOPS  vs c8 1.00x
+  s2     318.94 us   53.87 TOPS  vs c8 1.46x
+  s3     333.91 us   51.45 TOPS  vs c8 1.40x
+  s4     364.07 us   47.19 TOPS  vs c8 1.28x
+  s5     394.56 us   43.54 TOPS  vs c8 1.18x
+  s6     431.22 us   39.84 TOPS  vs c8 1.08x
+  s8     941.92 us   18.24 TOPS  vs c8 0.49x
+  s10   3195.56 us    5.38 TOPS  vs c8 0.15x
+-- 256x4096x11008 (c8 blocks=64) --
+  c8     354.82 us   65.06 TOPS  vs c8 1.00x
+  s2     335.14 us   68.88 TOPS  vs c8 1.06x
+  s3     326.24 us   70.76 TOPS  vs c8 1.09x
+  s4     326.38 us   70.73 TOPS  vs c8 1.09x
+  s5     326.23 us   70.76 TOPS  vs c8 1.09x
+  s6     333.22 us   69.28 TOPS  vs c8 1.06x
+  s8     408.56 us   56.50 TOPS  vs c8 0.87x
+  s10    421.71 us   54.74 TOPS  vs c8 0.84x

@@ -1,0 +1,13 @@
+/// bloodplugs: RDNA2 (gfx1031) matrix multiplication plugin built as a Blood cdylib.
+Package {
+    name: "bloodplugs"
+    version: "0.1.0"
+    src: "src"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bp_bridge_*", "bloodplugs_*"]
+        common: Link {
+            c_sources: ["src/hip_bridge.c"]
+        }
+    }
+}

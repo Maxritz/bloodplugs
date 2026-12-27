@@ -1,0 +1,62 @@
+init: 0 devices: 1 err: ok
+== validation ==
+  OK
+== correctness ==
+  f16 2x2x2: OK rel=0
+  f16 64x64x32: OK rel=2.28e-07
+  f16 65x33x17: OK rel=1.09e-07
+  f16 256x256x256: OK rel=5.73e-07
+  f16 1024x1024x1024: OK rel=1.1e-06
+  i8  2x2x2: OK exact=True
+  i8  64x64x32: OK exact=True
+  i8  65x33x17: OK exact=True
+  i8  1024x1024x1024: OK exact=True
+  i4  64x64x64: OK exact=True
+  i4  65x33x40: OK exact=True
+  i4  256x256x256: OK exact=True
+  i4  1024x1024x1024: OK exact=True
+  i4  130x130x384: OK exact=True
+  i4  129x257x512: OK exact=True
+  i4  131x129x256: OK exact=True
+  i4  130x2048x384: OK exact=True
+  i4  129x2065x512: OK exact=True
+  i4  131x2051x256: OK exact=True
+  i16 2x2x2: OK exact=True
+  i16 64x64x32: OK exact=True
+  i16 65x33x17: OK exact=True
+  i16 1024x1024x1024: OK exact=True
+== device API + benchmark (f16, dot2.f16) ==
+  f16 1024x1024x1024: OK kernel=0.2291 ms (9.37 TFLOPS, 37.8% of 24.8 peak) wall=0.2998 ms ws=8.0 MiB
+  f16 2048x2048x2048: OK kernel=1.2250 ms (14.02 TFLOPS, 56.5% of 24.8 peak) wall=1.3100 ms ws=32.0 MiB
+  f16 3072x3072x3072: OK kernel=3.9857 ms (14.55 TFLOPS, 58.6% of 24.8 peak) wall=4.0720 ms ws=72.0 MiB
+  f16 4096x4096x4096: OK kernel=15.4183 ms (8.91 TFLOPS, 35.9% of 24.8 peak) wall=15.5294 ms ws=128.0 MiB
+  f16 128x4096x4096: OK kernel=0.3892 ms (11.04 TFLOPS, 44.5% of 24.8 peak) wall=0.4752 ms ws=35.0 MiB
+== device API + benchmark (i16, dot2.i16) ==
+  i16 1024x1024x1024: OK kernel=0.2338 ms (9.19 TFLOPS, 37.0% of 24.8 peak) wall=0.3186 ms ws=8.0 MiB
+  i16 2048x2048x2048: OK kernel=1.2330 ms (13.93 TFLOPS, 56.1% of 24.8 peak) wall=1.3165 ms ws=32.0 MiB
+  i16 4096x4096x4096: OK kernel=15.0216 ms (9.15 TFLOPS, 36.9% of 24.8 peak) wall=15.1273 ms ws=128.0 MiB
+  i16 128x4096x4096: OK kernel=0.3707 ms (11.59 TFLOPS, 46.7% of 24.8 peak) wall=0.4573 ms ws=35.0 MiB
+== device API + benchmark (i8, dot4) ==
+  i8  1024x1024x1024: OK kernel=0.1443 ms (14.89 TOPS, 30.0% of 49.6 peak) wall=0.2251 ms ws=6.0 MiB
+  i8  2048x2048x2048: OK kernel=0.6437 ms (26.69 TOPS, 53.8% of 49.6 peak) wall=0.7228 ms ws=24.0 MiB
+  i8  3072x3072x3072: OK kernel=2.0114 ms (28.83 TOPS, 58.1% of 49.6 peak) wall=2.1099 ms ws=54.0 MiB
+  i8  4096x4096x4096: OK kernel=6.3110 ms (21.78 TOPS, 43.9% of 49.6 peak) wall=6.3982 ms ws=96.0 MiB
+  i8  128x4096x4096: OK kernel=0.2213 ms (19.41 TOPS, 39.1% of 49.6 peak) wall=0.3044 ms ws=18.5 MiB
+== device API + benchmark (i4, dot8) ==
+  i4  1024x1024x1024: OK kernel=0.0660 ms (32.52 TOPS, 32.8% of 99.3 peak) wall=0.1333 ms ws=5.0 MiB
+  i4  2048x2048x2048: OK kernel=0.2459 ms (69.85 TOPS, 70.4% of 99.3 peak) wall=0.3239 ms ws=20.0 MiB
+  i4  3072x3072x3072: OK kernel=0.7000 ms (82.83 TOPS, 83.4% of 99.3 peak) wall=0.7860 ms ws=45.0 MiB
+  i4  4096x4096x4096: OK kernel=1.9009 ms (72.30 TOPS, 72.8% of 99.3 peak) wall=1.9837 ms ws=80.0 MiB
+  i4  128x4096x4096: OK kernel=0.1006 ms (42.69 TOPS, 43.0% of 99.3 peak) wall=0.1751 ms ws=10.2 MiB
+== swizzle / Infinity Cache sweep (f16 2048^3 [32 MiB ws] and 4096^3 [128 MiB ws]) ==
+  gm= 0 2048^3: 1.2465 ms  13.78 TFLOPS (55.5%)
+  gm= 2 2048^3: 1.2829 ms  13.39 TFLOPS (54.0%)
+  gm= 4 2048^3: 1.2441 ms  13.81 TFLOPS (55.6%)
+  gm= 8 2048^3: 1.2503 ms  13.74 TFLOPS (55.4%)
+  gm=16 2048^3: 1.2759 ms  13.46 TFLOPS (54.2%)
+  gm= 0 4096^3: 15.4168 ms  8.91 TFLOPS (35.9%)
+  gm= 2 4096^3: 13.6748 ms  10.05 TFLOPS (40.5%)
+  gm= 4 4096^3: 14.5704 ms  9.43 TFLOPS (38.0%)
+  gm= 8 4096^3: 13.6787 ms  10.05 TFLOPS (40.5%)
+  gm=16 4096^3: 15.3798 ms  8.94 TFLOPS (36.0%)
+RESULT: PASS

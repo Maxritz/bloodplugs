@@ -1,0 +1,35 @@
+/// Runtime bridge to the HIP user-space driver, implemented in src/hip_bridge.c.
+///
+/// The bridge loads amdhip64_7.dll at runtime and exposes flat, C-ABI helpers
+/// that the Blood plugin uses to allocate device memory, copy buffers, load the
+/// embedded gfx1031 code object, and launch kernels. All scheduling and tiling
+/// decisions live in Blood (see lib.blood).
+namespace bloodplugs
+
+extern service Bridge {
+    fn bp_bridge_init() -> i32 = "bp_bridge_init"
+    fn bp_bridge_device_count() -> i32 = "bp_bridge_device_count"
+
+    fn bp_bridge_alloc(bytes: u64) -> u64 = "bp_bridge_alloc"
+    fn bp_bridge_free(ptr: u64) -> i32 = "bp_bridge_free"
+
+    fn bp_bridge_write_f16(dst: u64, src: [f16]) -> i32 = "bp_bridge_write_f16"
+    fn bp_bridge_write_i16(dst: u64, src: [i16]) -> i32 = "bp_bridge_write_i16"
+    fn bp_bridge_write_i8(dst: u64, src: [i8]) -> i32 = "bp_bridge_write_i8"
+    fn bp_bridge_write_u8(dst: u64, src: [u8]) -> i32 = "bp_bridge_write_u8"
+    fn bp_bridge_read_f32(mut dst: [f32], src: u64) -> i32 = "bp_bridge_read_f32"
+    fn bp_bridge_read_i32(mut dst: [i32], src: u64) -> i32 = "bp_bridge_read_i32"
+    fn bp_bridge_read_u8(mut dst: [u8], src: u64) -> i32 = "bp_bridge_read_u8"
+
+    fn bp_bridge_load(@ptr image: [u8]) -> i32 = "bp_bridge_load"
+    fn bp_bridge_launch(kernel: u32, gx: u32, gy: u32, gz: u32, bx: u32, by: u32, bz: u32, lds: u32, args: [u64]) -> i32 = "bp_bridge_launch"
+    fn bp_bridge_sync() -> i32 = "bp_bridge_sync"
+    fn bp_bridge_last_ms() -> f64 = "bp_bridge_last_ms"
+
+    fn bp_bridge_error() -> i32 = "bp_bridge_error"
+    fn bp_bridge_message_copy(mut out: [u8]) -> u64 = "bp_bridge_message_copy"
+    fn bp_bridge_set_swizzle(group_m: u64) = "bp_bridge_set_swizzle"
+    fn bp_bridge_get_swizzle() -> u64 = "bp_bridge_get_swizzle"
+    fn bp_bridge_set_gemv_max(v: u64) = "bp_bridge_set_gemv_max"
+    fn bp_bridge_get_gemv_max() -> u64 = "bp_bridge_get_gemv_max"
+}

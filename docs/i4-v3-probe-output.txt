@@ -1,0 +1,96 @@
+== exactness ==
+  i4v2_pk_kernel                  : PASS
+  i4v3_fast16_kernel              : PASS
+  i4v3_fast16_lb5_kernel          : PASS
+  i4v3_fast16_o2_kernel           : PASS
+  i4v3_fast16_o2_lb5_kernel       : PASS
+  i4v3_fast16_o2_dlc_kernel       : PASS
+  i4v3_fast16_o2_slcdlc_kernel    : PASS
+  i4v3_fastc8_kernel              : PASS
+  i4v3_fastc8_dlc_kernel          : PASS
+  i4v3_fastc8_u16_kernel          : PASS
+-- shape 1024x1024x1024 gm=2 (round-robin 9 bursts x 8, HIP events) --
+  v2 base              med   0.0642 ms   33.44 TOPS   33.7%  var 13.2%  vs base 1.00x
+  v2 pk                med   0.0642 ms   33.44 TOPS   33.7%  var 12.5%  vs base 1.00x
+  v2 c8                med   0.0675 ms   31.83 TOPS   32.1%  var  8.1%  vs base 0.95x
+  v3 fast16            med   0.0495 ms   43.41 TOPS   43.7%  var 11.8%  vs base 1.30x
+  v3 fast16_lb5        med   0.0516 ms   41.64 TOPS   41.9%  var 209.4%  vs base 1.25x
+  v3 fast16_o2         med   0.0542 ms   39.60 TOPS   39.9%  var 18.0%  vs base 1.18x
+  v3 fast_o2_lb5       med   0.0557 ms   38.56 TOPS   38.8%  var 15.7%  vs base 1.15x
+  v3 fast_lb5_dlc      med   0.0725 ms   29.61 TOPS   29.8%  var  8.6%  vs base 0.89x
+  v3 fast_lb5_slcdlc   med   0.0729 ms   29.46 TOPS   29.7%  var 10.9%  vs base 0.88x
+  v3 fastc8            med   0.0497 ms   43.22 TOPS   43.5%  var 10.6%  vs base 1.29x
+  v3 fastc8_dlc        med   0.0668 ms   32.13 TOPS   32.4%  var 30.4%  vs base 0.96x
+-- shape 2048x2048x2048 gm=2 (round-robin 9 bursts x 8, HIP events) --
+  v2 base              med   0.3124 ms   55.00 TOPS   55.4%  var  3.9%  vs base 1.00x
+  v2 pk                med   0.3114 ms   55.16 TOPS   55.6%  var  3.0%  vs base 1.00x
+  v2 c8                med   0.2957 ms   58.10 TOPS   58.5%  var 18.6%  vs base 1.06x
+  v3 fast16            med   0.3032 ms   56.66 TOPS   57.1%  var 14.3%  vs base 1.03x
+  v3 fast16_lb5        med   0.3018 ms   56.93 TOPS   57.3%  var  6.7%  vs base 1.04x
+  v3 fast16_o2         med   0.3486 ms   49.28 TOPS   49.6%  var 11.5%  vs base 0.90x
+  v3 fast_o2_lb5       med   0.3982 ms   43.14 TOPS   43.5%  var 12.3%  vs base 0.78x
+  v3 fast_lb5_dlc      med   0.3610 ms   47.59 TOPS   47.9%  var  5.9%  vs base 0.87x
+  v3 fast_lb5_slcdlc   med   0.3532 ms   48.64 TOPS   49.0%  var  8.3%  vs base 0.88x
+  v3 fastc8            med   0.2499 ms   68.74 TOPS   69.2%  var  8.4%  vs base 1.25x
+  v3 fastc8_dlc        med   0.2959 ms   58.06 TOPS   58.5%  var  8.1%  vs base 1.06x
+-- shape 3072x3072x3072 gm=2 (round-robin 9 bursts x 8, HIP events) --
+  v2 base              med   0.7988 ms   72.58 TOPS   73.1%  var  8.5%  vs base 1.00x
+  v2 pk                med   0.8040 ms   72.11 TOPS   72.6%  var  5.1%  vs base 0.99x
+  v2 c8                med   0.8785 ms   66.00 TOPS   66.5%  var  5.2%  vs base 0.91x
+  v3 fast16            med   0.8243 ms   70.34 TOPS   70.8%  var  4.5%  vs base 0.97x
+  v3 fast16_lb5        med   0.8446 ms   68.65 TOPS   69.1%  var  5.8%  vs base 0.95x
+  v3 fast16_o2         med   0.7828 ms   74.07 TOPS   74.6%  var  4.5%  vs base 1.02x
+  v3 fast_o2_lb5       med   0.7586 ms   76.43 TOPS   77.0%  var  5.2%  vs base 1.05x
+  v3 fast_lb5_dlc      med   1.0187 ms   56.92 TOPS   57.3%  var  3.1%  vs base 0.78x
+  v3 fast_lb5_slcdlc   med   1.0076 ms   57.54 TOPS   58.0%  var  3.2%  vs base 0.79x
+  v3 fastc8            med   0.7225 ms   80.25 TOPS   80.8%  var  5.7%  vs base 1.11x
+  v3 fastc8_dlc        med   0.9245 ms   62.72 TOPS   63.2%  var  3.6%  vs base 0.86x
+-- shape 3072x3072x3072 gm=4 (round-robin 9 bursts x 8, HIP events) --
+  v2 base              med   0.8015 ms   72.35 TOPS   72.9%  var  5.0%  vs base 1.00x
+  v2 pk                med   0.8162 ms   71.04 TOPS   71.5%  var  5.5%  vs base 0.98x
+  v2 c8                med   0.8892 ms   65.21 TOPS   65.7%  var  3.8%  vs base 0.90x
+  v3 fast16            med   0.8174 ms   70.93 TOPS   71.4%  var  3.1%  vs base 0.98x
+  v3 fast16_lb5        med   0.8161 ms   71.05 TOPS   71.6%  var  3.7%  vs base 0.98x
+  v3 fast16_o2         med   0.7807 ms   74.27 TOPS   74.8%  var  3.5%  vs base 1.03x
+  v3 fast_o2_lb5       med   0.7551 ms   76.79 TOPS   77.3%  var  5.6%  vs base 1.06x
+  v3 fast_lb5_dlc      med   0.9700 ms   59.78 TOPS   60.2%  var  2.6%  vs base 0.83x
+  v3 fast_lb5_slcdlc   med   0.9516 ms   60.93 TOPS   61.4%  var  2.9%  vs base 0.84x
+  v3 fastc8            med   0.7070 ms   82.01 TOPS   82.6%  var  3.5%  vs base 1.13x
+  v3 fastc8_dlc        med   0.9369 ms   61.89 TOPS   62.3%  var  3.9%  vs base 0.86x
+-- shape 4096x4096x4096 gm=4 (round-robin 9 bursts x 8, HIP events) --
+  v2 base              med   2.1262 ms   64.64 TOPS   65.1%  var  3.5%  vs base 1.00x
+  v2 pk                med   2.1551 ms   63.77 TOPS   64.2%  var  2.4%  vs base 0.99x
+  v2 c8                med   2.1387 ms   64.26 TOPS   64.7%  var  3.9%  vs base 0.99x
+  v3 fast16            med   2.1344 ms   64.39 TOPS   64.9%  var  3.9%  vs base 1.00x
+  v3 fast16_lb5        med   2.2169 ms   62.00 TOPS   62.4%  var  3.4%  vs base 0.96x
+  v3 fast16_o2         med   2.1118 ms   65.08 TOPS   65.5%  var  3.9%  vs base 1.01x
+  v3 fast_o2_lb5       med   2.1202 ms   64.82 TOPS   65.3%  var  9.5%  vs base 1.00x
+  v3 fast_lb5_dlc      med   2.1645 ms   63.50 TOPS   64.0%  var  3.5%  vs base 0.98x
+  v3 fast_lb5_slcdlc   med   2.1604 ms   63.62 TOPS   64.1%  var  2.7%  vs base 0.98x
+  v3 fastc8            med   1.8550 ms   74.09 TOPS   74.6%  var  5.7%  vs base 1.15x
+  v3 fastc8_dlc        med   2.0383 ms   67.43 TOPS   67.9%  var  2.4%  vs base 1.04x
+-- shape 128x4096x4096 gm=2 (round-robin 9 bursts x 12, HIP events) --
+  v2 base              med   0.1383 ms   31.07 TOPS   31.3%  var  8.5%  vs base 1.00x
+  v2 pk                med   0.1423 ms   30.18 TOPS   30.4%  var 20.1%  vs base 0.97x
+  v2 c8                med   0.1160 ms   37.02 TOPS   37.3%  var 18.1%  vs base 1.19x
+  v3 fast16            med   0.1352 ms   31.77 TOPS   32.0%  var 15.1%  vs base 1.02x
+  v3 fast16_lb5        med   0.1282 ms   33.51 TOPS   33.7%  var 21.5%  vs base 1.08x
+  v3 fast16_o2         med   0.1321 ms   32.52 TOPS   32.8%  var 20.9%  vs base 1.05x
+  v3 fast_o2_lb5       med   0.1316 ms   32.63 TOPS   32.9%  var 21.0%  vs base 1.05x
+  v3 fast_lb5_dlc      med   0.1302 ms   32.98 TOPS   33.2%  var 10.0%  vs base 1.06x
+  v3 fast_lb5_slcdlc   med   0.1304 ms   32.93 TOPS   33.2%  var 12.3%  vs base 1.06x
+  v3 fastc8            med   0.0961 ms   44.67 TOPS   45.0%  var 16.4%  vs base 1.44x
+  v3 fastc8_dlc        med   0.1130 ms   37.99 TOPS   38.3%  var 10.2%  vs base 1.22x
+-- shape 512x4096x4096 gm=2 (round-robin 9 bursts x 12, HIP events) --
+  v2 base              med   0.3974 ms   43.23 TOPS   43.5%  var  7.1%  vs base 1.00x
+  v2 pk                med   0.3909 ms   43.95 TOPS   44.3%  var 11.7%  vs base 1.02x
+  v2 c8                med   0.3082 ms   55.74 TOPS   56.1%  var 11.8%  vs base 1.29x
+  v3 fast16            med   0.3825 ms   44.91 TOPS   45.2%  var 11.4%  vs base 1.04x
+  v3 fast16_lb5        med   0.4118 ms   41.72 TOPS   42.0%  var 10.7%  vs base 0.97x
+  v3 fast16_o2         med   0.3965 ms   43.33 TOPS   43.6%  var 13.3%  vs base 1.00x
+  v3 fast_o2_lb5       med   0.4516 ms   38.04 TOPS   38.3%  var  7.9%  vs base 0.88x
+  v3 fast_lb5_dlc      med   0.4562 ms   37.66 TOPS   37.9%  var 11.4%  vs base 0.87x
+  v3 fast_lb5_slcdlc   med   0.4584 ms   37.47 TOPS   37.7%  var 13.6%  vs base 0.87x
+  v3 fastc8            med   0.2858 ms   60.11 TOPS   60.5%  var  6.2%  vs base 1.39x
+  v3 fastc8_dlc        med   0.3261 ms   52.68 TOPS   53.1%  var 11.3%  vs base 1.22x
+RESULT: PASS

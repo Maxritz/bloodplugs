@@ -1,0 +1,66 @@
+== resources (from generated .s) ==
+  kernel                    VGPR  LDS B waves/SIMD  %occ SDOT8(static) ds_read(static)  variant
+  gemm_nt_i4_kernel          117  17408          7  43.8           512              48  CONTROL: 4x8 lane, 2x2 waves, stride68, BK128
+  i4v_ctrl_kernel            117  17408          7  43.8           512              48  generic re-expression of control
+  i4v_stride64_kernel        117  16384          8  50.0           512              48  A: stride 64 (no pad) -> 16 KiB LDS, 8 waves/SIMD
+  i4v_8x4_kernel             117  17408          7  43.8           512              48  B: 8x4 lane layout (2 b128 A + 1 b128 B)
+  i4v_4x1_kernel             125  21504          6  37.5           512              48  C: 4x1 waves, tile 128x32
+  i4v_1x4_kernel             131  21504          6  37.5           512              48  C: 1x4 waves, tile 32x128
+  i4v_8x8_kernel             179  25600          5  31.2          1024              64  new: 8x8 lane (64 acc), tile 64x128
+  gemm_nt_i4_w64_kernel      117  17408          7  43.8           512              48  E: wave64, 2 waves x 64 lanes, tile 64x64
+== exact correctness (int64 reference) ==
+  gemm_nt_i4_kernel       : PASS
+  i4v_ctrl_kernel         : PASS
+  i4v_stride64_kernel     : PASS
+  i4v_8x4_kernel          : PASS
+  i4v_4x1_kernel          : PASS
+  i4v_1x4_kernel          : PASS
+  i4v_8x8_kernel          : PASS
+  gemm_nt_i4_w64_kernel   : PASS
+== benchmark: median of repeated bursts (7 rounds x 8 launches), TOPS and variability ==
+-- shape 1024x1024x1024 --
+  gemm_nt_i4_kernel          0.0892 ms   24.07 TOPS   24.2%  var  4.0%  vs ctrl 1.00x
+  i4v_ctrl_kernel            0.0901 ms   23.82 TOPS   24.0%  var 21.4%  vs ctrl 0.99x
+  i4v_stride64_kernel        0.0897 ms   23.94 TOPS   24.1%  var  3.1%  vs ctrl 0.99x
+  i4v_8x4_kernel             0.0674 ms   31.86 TOPS   32.1%  var 15.7%  vs ctrl 1.32x
+  i4v_4x1_kernel             0.0943 ms   22.77 TOPS   22.9%  var  2.8%  vs ctrl 0.95x
+  i4v_1x4_kernel             0.0789 ms   27.21 TOPS   27.4%  var  9.4%  vs ctrl 1.13x
+  i4v_8x8_kernel             0.0756 ms   28.40 TOPS   28.6%  var  4.9%  vs ctrl 1.18x
+  gemm_nt_i4_w64_kernel      0.0893 ms   24.05 TOPS   24.2%  var  3.3%  vs ctrl 1.00x
+-- shape 2048x2048x2048 --
+  gemm_nt_i4_kernel          0.3644 ms   47.14 TOPS   47.5%  var  8.0%  vs ctrl 1.00x
+  i4v_ctrl_kernel            0.3609 ms   47.60 TOPS   47.9%  var 28.8%  vs ctrl 1.01x
+  i4v_stride64_kernel        0.3722 ms   46.16 TOPS   46.5%  var 10.3%  vs ctrl 0.98x
+  i4v_8x4_kernel             0.3238 ms   53.06 TOPS   53.4%  var 11.6%  vs ctrl 1.13x
+  i4v_4x1_kernel             0.4289 ms   40.06 TOPS   40.3%  var  4.5%  vs ctrl 0.85x
+  i4v_1x4_kernel             0.4322 ms   39.75 TOPS   40.0%  var  5.8%  vs ctrl 0.84x
+  i4v_8x8_kernel             0.3267 ms   52.58 TOPS   53.0%  var  8.8%  vs ctrl 1.12x
+  gemm_nt_i4_w64_kernel      0.4576 ms   37.54 TOPS   37.8%  var  4.7%  vs ctrl 0.80x
+-- shape 3072x3072x3072 --
+  gemm_nt_i4_kernel          1.0440 ms   55.54 TOPS   55.9%  var  2.4%  vs ctrl 1.00x
+  i4v_ctrl_kernel            1.0562 ms   54.90 TOPS   55.3%  var  4.8%  vs ctrl 0.99x
+  i4v_stride64_kernel        1.1351 ms   51.08 TOPS   51.4%  var  2.3%  vs ctrl 0.92x
+  i4v_8x4_kernel             1.0361 ms   55.96 TOPS   56.4%  var  1.8%  vs ctrl 1.01x
+  i4v_4x1_kernel             1.2210 ms   47.49 TOPS   47.8%  var  2.1%  vs ctrl 0.86x
+  i4v_1x4_kernel             1.1037 ms   52.54 TOPS   52.9%  var  3.5%  vs ctrl 0.95x
+  i4v_8x8_kernel             0.8434 ms   68.75 TOPS   69.2%  var  1.6%  vs ctrl 1.24x
+  gemm_nt_i4_w64_kernel      1.4216 ms   40.79 TOPS   41.1%  var  1.5%  vs ctrl 0.73x
+-- shape 4096x4096x4096 --
+  gemm_nt_i4_kernel          2.6123 ms   52.61 TOPS   53.0%  var  0.9%  vs ctrl 1.00x
+  i4v_ctrl_kernel            2.6138 ms   52.58 TOPS   53.0%  var  2.9%  vs ctrl 1.00x
+  i4v_stride64_kernel        2.7813 ms   49.41 TOPS   49.8%  var  1.4%  vs ctrl 0.94x
+  i4v_8x4_kernel             2.5704 ms   53.47 TOPS   53.9%  var  1.2%  vs ctrl 1.02x
+  i4v_4x1_kernel             2.9043 ms   47.32 TOPS   47.7%  var  1.9%  vs ctrl 0.90x
+  i4v_1x4_kernel             2.8809 ms   47.71 TOPS   48.0%  var  3.0%  vs ctrl 0.91x
+  i4v_8x8_kernel             2.2261 ms   61.74 TOPS   62.2%  var  4.2%  vs ctrl 1.17x
+  gemm_nt_i4_w64_kernel      3.3505 ms   41.02 TOPS   41.3%  var  0.7%  vs ctrl 0.78x
+-- shape 128x4096x4096 --
+  gemm_nt_i4_kernel          0.1324 ms   32.44 TOPS   32.7%  var 16.3%  vs ctrl 1.00x
+  i4v_ctrl_kernel            0.1312 ms   32.75 TOPS   33.0%  var 19.1%  vs ctrl 1.01x
+  i4v_stride64_kernel        0.1283 ms   33.47 TOPS   33.7%  var  1.1%  vs ctrl 1.03x
+  i4v_8x4_kernel             0.1252 ms   34.31 TOPS   34.6%  var  6.4%  vs ctrl 1.06x
+  i4v_4x1_kernel             0.1185 ms   36.23 TOPS   36.5%  var 11.0%  vs ctrl 1.12x
+  i4v_1x4_kernel             0.1843 ms   23.30 TOPS   23.5%  var  3.1%  vs ctrl 0.72x
+  i4v_8x8_kernel             0.1347 ms   31.90 TOPS   32.1%  var  2.5%  vs ctrl 0.98x
+  gemm_nt_i4_w64_kernel      0.1524 ms   28.19 TOPS   28.4%  var  6.8%  vs ctrl 0.87x
+RESULT: PASS

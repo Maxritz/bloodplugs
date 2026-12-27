@@ -1,0 +1,81 @@
+== exactness ==
+  sc 512x512x512 C1x1 gm4 grid=16: PASS
+  sc 512x512x512 C1x2 gm4 grid=16: PASS
+  sc 512x512x512 C2x1 gm4 grid=16: PASS
+  sc 512x512x512 C2x2 gm4 grid=16: PASS
+  sc 512x512x512 C1x4 gm4 grid=16: PASS
+  sc 512x512x512 C2x4 gm4 grid=16: PASS
+  sc 512x512x512 C4x2 gm4 grid=16: PASS
+  sc 128x1024x256 C1x2 gm4 grid=8: PASS
+  sc 128x1024x256 C1x4 gm4 grid=8: PASS
+  sc 128x1024x256 C2x1 gm4 grid=16: PASS
+  sc 130x2065x384 C1x1 gm4 grid=34: PASS
+  sc 130x2065x384 C1x2 gm4 grid=36: PASS
+  sc 130x2065x384 C2x2 gm4 grid=36: PASS
+  sc 130x2065x384 C2x4 gm4 grid=40: PASS
+  sc 131x2051x256 C2x2 gm4 grid=36: PASS
+  sc 131x2051x256 C4x2 gm4 grid=72: PASS
+-- shape 1024x1024x1024 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    0.0478 ms   44.91 TOPS   45.2%  var 22.8%  vs c8 1.00x
+  sc 1x1 A     0.0513 ms   41.88 TOPS   42.2%  var 14.0%  vs c8 0.93x
+  sc 1x2 N     0.0563 ms   38.13 TOPS   38.4%  var 13.8%  vs c8 0.85x
+  sc 2x1 M     0.0538 ms   39.94 TOPS   40.2%  var 13.7%  vs c8 0.89x
+  sc 2x2 C4    0.0573 ms   37.45 TOPS   37.7%  var 17.6%  vs c8 0.83x
+  sc 1x4 N     0.0575 ms   37.38 TOPS   37.6%  var 28.9%  vs c8 0.83x
+  sc 2x4 C8    0.0556 ms   38.63 TOPS   38.9%  var 11.4%  vs c8 0.86x
+  sc 4x2 C8    0.0567 ms   37.86 TOPS   38.1%  var 32.2%  vs c8 0.84x
+-- shape 2048x2048x2048 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    0.2502 ms   68.67 TOPS   69.2%  var  7.3%  vs c8 1.00x
+  sc 1x1 A     0.2470 ms   69.56 TOPS   70.1%  var 39.0%  vs c8 1.01x
+  sc 1x2 N     0.2738 ms   62.75 TOPS   63.2%  var  5.2%  vs c8 0.91x
+  sc 2x1 M     0.2617 ms   65.64 TOPS   66.1%  var  3.5%  vs c8 0.96x
+  sc 2x2 C4    0.2729 ms   62.95 TOPS   63.4%  var  7.7%  vs c8 0.92x
+  sc 1x4 N     0.2725 ms   63.05 TOPS   63.5%  var  4.2%  vs c8 0.92x
+  sc 2x4 C8    0.2702 ms   63.58 TOPS   64.0%  var  3.9%  vs c8 0.93x
+  sc 4x2 C8    0.2701 ms   63.62 TOPS   64.1%  var  8.0%  vs c8 0.93x
+-- shape 3072x3072x3072 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    0.7284 ms   79.61 TOPS   80.2%  var  4.8%  vs c8 1.00x
+  sc 1x1 A     0.7306 ms   79.36 TOPS   79.9%  var  3.0%  vs c8 1.00x
+  sc 1x2 N     0.7342 ms   78.97 TOPS   79.5%  var  5.8%  vs c8 0.99x
+  sc 2x1 M     0.7399 ms   78.36 TOPS   78.9%  var  5.6%  vs c8 0.98x
+  sc 2x2 C4    0.7368 ms   78.69 TOPS   79.3%  var  5.9%  vs c8 0.99x
+  sc 1x4 N     0.7325 ms   79.16 TOPS   79.7%  var  3.1%  vs c8 0.99x
+  sc 2x4 C8    0.7348 ms   78.90 TOPS   79.5%  var  6.1%  vs c8 0.99x
+  sc 4x2 C8    0.7395 ms   78.40 TOPS   79.0%  var  5.9%  vs c8 0.98x
+-- shape 4096x4096x4096 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    1.7842 ms   77.03 TOPS   77.6%  var  2.8%  vs c8 1.00x
+  sc 1x1 A     1.7838 ms   77.05 TOPS   77.6%  var  1.5%  vs c8 1.00x
+  sc 1x2 N     1.8237 ms   75.36 TOPS   75.9%  var  2.0%  vs c8 0.98x
+  sc 2x1 M     1.8340 ms   74.94 TOPS   75.5%  var  1.1%  vs c8 0.97x
+  sc 2x2 C4    1.8227 ms   75.41 TOPS   75.9%  var  2.6%  vs c8 0.98x
+  sc 1x4 N     1.8180 ms   75.60 TOPS   76.1%  var  1.5%  vs c8 0.98x
+  sc 2x4 C8    1.8325 ms   75.00 TOPS   75.5%  var  1.0%  vs c8 0.97x
+  sc 4x2 C8    1.8463 ms   74.44 TOPS   75.0%  var  3.2%  vs c8 0.97x
+-- shape 128x4096x4096 (round-robin 9 bursts x 12, HIP events) --
+  c8 frozen    0.1080 ms   39.78 TOPS   40.1%  var 14.5%  vs c8 1.00x
+  sc 1x1 A     0.1123 ms   38.26 TOPS   38.5%  var  6.4%  vs c8 0.96x
+  sc 1x2 N     0.1156 ms   37.16 TOPS   37.4%  var  6.3%  vs c8 0.93x
+  sc 2x1 M     0.1667 ms   25.76 TOPS   25.9%  var  7.6%  vs c8 0.65x
+  sc 2x2 C4    0.1335 ms   32.17 TOPS   32.4%  var 13.7%  vs c8 0.81x
+  sc 1x4 N     0.1098 ms   39.10 TOPS   39.4%  var 17.8%  vs c8 0.98x
+  sc 2x4 C8    0.1087 ms   39.52 TOPS   39.8%  var  5.0%  vs c8 0.99x
+  sc 4x2 C8    0.1312 ms   32.74 TOPS   33.0%  var  3.2%  vs c8 0.82x
+-- shape 256x4096x4096 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    0.1906 ms   45.06 TOPS   45.4%  var 12.2%  vs c8 1.00x
+  sc 1x1 A     0.1908 ms   45.03 TOPS   45.3%  var  7.3%  vs c8 1.00x
+  sc 1x2 N     0.1918 ms   44.78 TOPS   45.1%  var 12.9%  vs c8 0.99x
+  sc 2x1 M     0.1900 ms   45.21 TOPS   45.5%  var  5.9%  vs c8 1.00x
+  sc 2x2 C4    0.1882 ms   45.65 TOPS   46.0%  var  8.8%  vs c8 1.01x
+  sc 1x4 N     0.2080 ms   41.29 TOPS   41.6%  var 11.0%  vs c8 0.92x
+  sc 2x4 C8    0.2045 ms   42.00 TOPS   42.3%  var 16.0%  vs c8 0.93x
+  sc 4x2 C8    0.2076 ms   41.39 TOPS   41.7%  var 13.7%  vs c8 0.92x
+-- shape 512x4096x4096 (round-robin 9 bursts x 8, HIP events) --
+  c8 frozen    0.2699 ms   63.65 TOPS   64.1%  var  5.7%  vs c8 1.00x
+  sc 1x1 A     0.2746 ms   62.56 TOPS   63.0%  var  2.9%  vs c8 0.98x
+  sc 1x2 N     0.2853 ms   60.22 TOPS   60.7%  var  4.2%  vs c8 0.95x
+  sc 2x1 M     0.2730 ms   62.94 TOPS   63.4%  var  6.9%  vs c8 0.99x
+  sc 2x2 C4    0.2852 ms   60.25 TOPS   60.7%  var  9.1%  vs c8 0.95x
+  sc 1x4 N     0.2908 ms   59.09 TOPS   59.5%  var  6.2%  vs c8 0.93x
+  sc 2x4 C8    0.2847 ms   60.34 TOPS   60.8%  var  4.2%  vs c8 0.95x
+  sc 4x2 C8    0.2880 ms   59.64 TOPS   60.1%  var  7.9%  vs c8 0.94x
+RESULT: PASS

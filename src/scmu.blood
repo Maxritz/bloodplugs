@@ -1,0 +1,228 @@
+/// Software Cooperative Matrix Unit (SCMU) — a stateful matrix-unit facade
+/// over the RDNA2/gfx1031 dot-product kernels.
+///
+/// It behaves like a cooperative matrix engine: the caller initialises the
+/// unit (which owns device-side A/B/C fragment buffers), loads fragments,
+/// issues multiply-accumulate over K, and commits the output tile.
+///
+/// Cooperative fragment layout (fixed by the kernels):
+///   output tile 64x64, 4 waves (128 threads) per block, wave32,
+///   each wave a 32x32 quarter, each lane 4 rows x 8 cols = 32 accumulators
+///   (4 accumulator groups of 8), K stage 64 bytes per row, double-buffered LDS.
+///
+/// Modes:
+///   MODE_I4  packed signed int4  -> exact int32  (v_dot8_i32_i4)
+///   MODE_I8  signed int8         -> exact int32  (v_dot4_i32_i8)
+///   MODE_I16 signed int16        -> exact int32  (v_dot2_i32_i16)
+///   MODE_F16 fp16                -> fp32         (v_dot2_f32_f16)
+namespace bloodplugs
+
+pub const MODE_I4: u32 = 0
+pub const MODE_I8: u32 = 1
+pub const MODE_I16: u32 = 2
+pub const MODE_F16: u32 = 3
+
+/// A software matrix unit instance. C sees this as `bloodplugs_MatrixUnit *`.
+@repr(C) @derive(Copy)
+pub struct MatrixUnit {
+    pub mode: u32
+    pub flags: u32
+    pub m: u64
+    pub n: u64
+    pub k: u64
+    pub a_ptr: u64
+    pub b_ptr: u64
+    pub c_ptr: u64
+    pub group_m: u64
+}
+
+/// Scheduler hint: decode GEMV (memory bound, M <= 8), prefill GEMM, or batched GEMM.
+@derive(Copy, Eq)
+pub enum Schedule {
+    Gemv
+    Gemm
+    BatchedGemm
+}
+
+pub fn choose_schedule(m: u64, n: u64, k: u64) -> Schedule {
+    let _ = n
+    let _ = k
+    if m <= 8 { Schedule.Gemv } else if m >= 64 { Schedule.Gemm } else { Schedule.BatchedGemm }
+}
+
+pub fn mode_input_bytes(mode: u32, rows: u64, k: u64) -> u64 {
+    if mode == MODE_I4 {
+        if (k & 7u64) != 0 { return 0 }
+        rows * (k / 2)
+    } else if mode == MODE_I8 {
+        rows * k
+    } else if mode == MODE_I16 {
+        rows * k * 2
+    } else if mode == MODE_F16 {
+        rows * k * 2
+    } else {
+        0
+    }
+}
+
+pub fn mode_output_bytes(rows: u64, cols: u64) -> u64 {
+    rows * cols * 4
+}
+
+priv fn valid_mode(mode: u32) -> bool {
+    mode == MODE_I4 || mode == MODE_I8 || mode == MODE_I16 || mode == MODE_F16
+}
+
+/// Validate dimensions and allocate device-side A, B and C fragments.
+@export("bloodplugs_matrix_unit_init")
+pub fn matrix_unit_init(mut u: MatrixUnit, mode: u32, m: u64, n: u64, k: u64) -> i32 {
+    provide { Bridge } {
+        if !valid_mode(mode) { return ERR_ARGS }
+        let v = validate_dims(m, n, k)
+        if v != 0 { return v }
+        if mode == MODE_I4 && (k & 7u64) != 0 { return ERR_ARGS }
+        if m == 0 || n == 0 || k == 0 { return ERR_ARGS }
+        let init = ensure_ready()
+        if init != 0 { return init }
+        let a_bytes = mode_input_bytes(mode, m, k)
+        let b_bytes = mode_input_bytes(mode, n, k)
+        let c_bytes = mode_output_bytes(m, n)
+        if a_bytes == 0 || b_bytes == 0 || c_bytes == 0 { return ERR_ARGS }
+        let da = Bridge.bp_bridge_alloc(a_bytes)
+        if da == 0 { return ERR_OOM }
+        let db = Bridge.bp_bridge_alloc(b_bytes)
+        if db == 0 {
+            let _ = Bridge.bp_bridge_free(da)
+            return ERR_OOM
+        }
+        let dc = Bridge.bp_bridge_alloc(c_bytes)
+        if dc == 0 {
+            let _ = Bridge.bp_bridge_free(da)
+            let _ = Bridge.bp_bridge_free(db)
+            return ERR_OOM
+        }
+        u = MatrixUnit {
+            mode: mode,
+            flags: 0,
+            m: m,
+            n: n,
+            k: k,
+            a_ptr: da,
+            b_ptr: db,
+            c_ptr: dc,
+            group_m: 0,
+        }
+        OK
+    }
+}
+
+/// Load the A fragment (row-major [m,k], packed for I4) from host memory.
+@export("bloodplugs_matrix_unit_load_a")
+pub fn matrix_unit_load_a(mut u: MatrixUnit, src: [u8]) -> i32 {
+    provide { Bridge } {
+        if u.a_ptr == 0 { return ERR_ARGS }
+        let need = mode_input_bytes(u.mode, u.m, u.k)
+        if need == 0 || src.len() != need { return ERR_LENGTH }
+        let rc = Bridge.bp_bridge_write_u8(u.a_ptr, src)
+        if rc != 0 { return ERR_COPY }
+        OK
+    }
+}
+
+/// Load the B fragment (row-major [n,k], packed for I4) from host memory.
+@export("bloodplugs_matrix_unit_load_b")
+pub fn matrix_unit_load_b(mut u: MatrixUnit, src: [u8]) -> i32 {
+    provide { Bridge } {
+        if u.b_ptr == 0 { return ERR_ARGS }
+        let need = mode_input_bytes(u.mode, u.n, u.k)
+        if need == 0 || src.len() != need { return ERR_LENGTH }
+        let rc = Bridge.bp_bridge_write_u8(u.b_ptr, src)
+        if rc != 0 { return ERR_COPY }
+        OK
+    }
+}
+
+/// Run the cooperative dot-product engine over K: C[m,n] = A @ B^T.
+@export("bloodplugs_matrix_unit_multiply_accumulate")
+pub fn matrix_unit_multiply_accumulate(mut u: MatrixUnit) -> i32 {
+    provide { Bridge } {
+        if u.a_ptr == 0 || u.b_ptr == 0 || u.c_ptr == 0 { return ERR_ARGS }
+        let init = ensure_ready()
+        if init != 0 { return init }
+        if u.mode == MODE_I4 {
+            launch_i4(u.a_ptr, u.b_ptr, u.c_ptr, u.m, u.n, u.k, u.group_m)
+        } else if u.mode == MODE_I8 {
+            launch_i8(u.a_ptr, u.b_ptr, u.c_ptr, u.m, u.n, u.k, u.group_m)
+        } else if u.mode == MODE_I16 {
+            launch_i16(u.a_ptr, u.b_ptr, u.c_ptr, u.m, u.n, u.k, u.group_m)
+        } else if u.mode == MODE_F16 {
+            launch_f16(u.a_ptr, u.b_ptr, u.c_ptr, u.m, u.n, u.k, u.group_m)
+        } else {
+            ERR_ARGS
+        }
+    }
+}
+
+/// Synchronise the device and copy the C tile (m*n x 4 bytes) to host memory.
+@export("bloodplugs_matrix_unit_commit")
+pub fn matrix_unit_commit(mut u: MatrixUnit, mut dst: [u8]) -> i32 {
+    provide { Bridge } {
+        if u.c_ptr == 0 { return ERR_ARGS }
+        let need = mode_output_bytes(u.m, u.n)
+        if dst.len() != need { return ERR_LENGTH }
+        let s = Bridge.bp_bridge_sync()
+        if s != 0 { return ERR_SYNC }
+        let rc = Bridge.bp_bridge_read_u8(mut dst, u.c_ptr)
+        if rc != 0 { return ERR_COPY }
+        OK
+    }
+}
+
+/// Release the device fragments and clear the unit.
+@export("bloodplugs_matrix_unit_destroy")
+pub fn matrix_unit_destroy(mut u: MatrixUnit) -> i32 {
+    provide { Bridge } {
+        let code = OK
+        if u.a_ptr != 0 {
+            let rc = Bridge.bp_bridge_free(u.a_ptr)
+            if rc != 0 { code = ERR_ARGS }
+        }
+        if u.b_ptr != 0 {
+            let rc = Bridge.bp_bridge_free(u.b_ptr)
+            if rc != 0 { code = ERR_ARGS }
+        }
+        if u.c_ptr != 0 {
+            let rc = Bridge.bp_bridge_free(u.c_ptr)
+            if rc != 0 { code = ERR_ARGS }
+        }
+        u = MatrixUnit {
+            mode: u.mode,
+            flags: 0,
+            m: 0,
+            n: 0,
+            k: 0,
+            a_ptr: 0,
+            b_ptr: 0,
+            c_ptr: 0,
+            group_m: 0,
+        }
+        code
+    }
+}
+
+/// Set the Infinity-Cache tile swizzle width for this unit (0 = auto heuristic).
+@export("bloodplugs_matrix_unit_set_swizzle")
+pub fn matrix_unit_set_swizzle(mut u: MatrixUnit, group_m: u64) {
+    u.group_m = group_m
+}
+
+test "scmu mode byte sizes and scheduler hints" {
+    assert mode_input_bytes(MODE_I4, 2, 8) == 8
+    assert mode_input_bytes(MODE_I8, 2, 8) == 16
+    assert mode_input_bytes(MODE_I16, 2, 8) == 32
+    assert mode_input_bytes(MODE_F16, 2, 8) == 32
+    assert mode_input_bytes(MODE_I4, 2, 12) == 0
+    assert mode_output_bytes(2, 2) == 16
+    assert choose_schedule(1, 4096, 4096) == Schedule.Gemv
+    assert choose_schedule(128, 4096, 4096) == Schedule.Gemm
+}

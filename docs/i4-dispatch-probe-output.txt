@@ -1,0 +1,48 @@
+-- 64x64x128 --
+  base 8x8     0.0147 ms    0.07 TOPS    0.1%  var 75.4%
+  8x4          0.0137 ms    0.08 TOPS    0.1%  var 18.4%
+  c8 o2        0.0146 ms    0.07 TOPS    0.1%  var 76.0%
+-- 128x128x128 --
+  base 8x8     0.0126 ms    0.33 TOPS    0.3%  var 60.9%
+  8x4          0.0105 ms    0.40 TOPS    0.4%  var 35.2%
+  c8 o2        0.0127 ms    0.33 TOPS    0.3%  var 196.4%
+-- 256x256x256 --
+  base 8x8     0.0143 ms    2.34 TOPS    2.4%  var 21.6%
+  8x4          0.0121 ms    2.76 TOPS    2.8%  var 585.4%
+  c8 o2        0.0130 ms    2.59 TOPS    2.6%  var 23.4%
+-- 512x512x512 --
+  base 8x8     0.0240 ms   11.18 TOPS   11.3%  var 29.5%
+  8x4          0.0221 ms   12.12 TOPS   12.2%  var 22.8%
+  c8 o2        0.0203 ms   13.21 TOPS   13.3%  var 35.4%
+-- 16x4096x4096 --
+  base 8x8     0.0630 ms    8.52 TOPS    8.6%  var 22.2%
+  8x4          0.0695 ms    7.72 TOPS    7.8%  var 14.1%
+  c8 o2        0.0833 ms    6.45 TOPS    6.5%  var  7.4%
+-- 32x4096x4096 --
+  base 8x8     0.0667 ms   16.10 TOPS   16.2%  var  4.1%
+  8x4          0.0715 ms   15.03 TOPS   15.1%  var 14.7%
+  c8 o2        0.0835 ms   12.86 TOPS   12.9%  var  9.4%
+-- 64x4096x4096 --
+  base 8x8     0.0740 ms   29.01 TOPS   29.2%  var 10.4%
+  8x4          0.0837 ms   25.65 TOPS   25.8%  var 12.9%
+  c8 o2        0.0851 ms   25.24 TOPS   25.4%  var  5.6%
+-- 128x4096x4096 --
+  base 8x8     0.1276 ms   33.67 TOPS   33.9%  var 16.3%
+  8x4          0.1149 ms   37.40 TOPS   37.7%  var  6.0%
+  c8 o2        0.0926 ms   46.38 TOPS   46.7%  var  3.4%
+-- 256x4096x4096 --
+  base 8x8     0.2178 ms   39.44 TOPS   39.7%  var 14.7%
+  8x4          0.1957 ms   43.89 TOPS   44.2%  var 10.7%
+  c8 o2        0.1691 ms   50.78 TOPS   51.1%  var 17.2%
+-- 512x4096x4096 --
+  base 8x8     0.3319 ms   51.76 TOPS   52.1%  var 10.8%
+  8x4          0.3371 ms   50.97 TOPS   51.3%  var  6.5%
+  c8 o2        0.2524 ms   68.06 TOPS   68.6%  var  3.0%
+-- 128x4096x5120 --
+  base 8x8     0.1107 ms   48.51 TOPS   48.9%  var  5.6%
+  8x4          0.1165 ms   46.07 TOPS   46.4%  var  1.8%
+  c8 o2        0.1023 ms   52.49 TOPS   52.9%  var  4.6%
+-- 128x4096x11008 --
+  base 8x8     0.2132 ms   54.14 TOPS   54.5%  var  4.7%
+  8x4          0.2319 ms   49.78 TOPS   50.1%  var  2.5%
+  c8 o2        0.1981 ms   58.27 TOPS   58.7%  var  3.8%

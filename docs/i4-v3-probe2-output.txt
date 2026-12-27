@@ -1,0 +1,103 @@
+== exactness (o2/u8 fastc8 variants) ==
+  i4v3_fastc8_o2_kernel           : PASS
+  i4v3_fastc8_o2_u8_kernel        : PASS
+  i4v3_fastc8_u8_kernel           : PASS
+== variants + skip-cache-invalidations (round-robin 9 bursts, HIP events) ==
+-- shape 1024x1024x1024 gm=2 --
+  v2 base          0.0624 ms   34.43 TOPS   34.7%  var 127.8%  vs base 1.00x
+  v2 8x4           0.0556 ms   38.62 TOPS   38.9%  var 55.6%  vs base 1.12x
+  c8 u4            0.0474 ms   45.34 TOPS   45.7%  var 41.6%  vs base 1.32x
+  c8 u4 sc         0.0469 ms   45.77 TOPS   46.1%  var  4.1%  vs base 1.33x
+  c8 o2            0.0470 ms   45.67 TOPS   46.0%  var  6.8%  vs base 1.33x
+  c8 o2 sc         0.0476 ms   45.10 TOPS   45.4%  var  9.8%  vs base 1.31x
+  c8 u8            0.0503 ms   42.67 TOPS   43.0%  var 14.5%  vs base 1.24x
+  f16o2 lb5        0.0519 ms   41.37 TOPS   41.7%  var 49.9%  vs base 1.20x
+  f16o2 lb5 sc     0.0508 ms   42.26 TOPS   42.6%  var 20.1%  vs base 1.23x
+-- shape 2048x2048x2048 gm=2 --
+  v2 base          0.3076 ms   55.85 TOPS   56.3%  var  7.6%  vs base 1.00x
+  v2 8x4           0.3309 ms   51.91 TOPS   52.3%  var  6.1%  vs base 0.93x
+  c8 u4            0.2448 ms   70.18 TOPS   70.7%  var  3.1%  vs base 1.26x
+  c8 u4 sc         0.2457 ms   69.91 TOPS   70.4%  var  4.3%  vs base 1.25x
+  c8 o2            0.2401 ms   71.56 TOPS   72.1%  var  4.5%  vs base 1.28x
+  c8 o2 sc         0.2395 ms   71.73 TOPS   72.2%  var  4.9%  vs base 1.28x
+  c8 u8            0.2473 ms   69.47 TOPS   70.0%  var  5.2%  vs base 1.24x
+  f16o2 lb5        0.3319 ms   51.76 TOPS   52.1%  var 12.9%  vs base 0.93x
+  f16o2 lb5 sc     0.3268 ms   52.57 TOPS   52.9%  var 18.1%  vs base 0.94x
+-- shape 3072x3072x3072 gm=2 --
+  v2 base          0.8147 ms   71.17 TOPS   71.7%  var  5.1%  vs base 1.00x
+  v2 8x4           1.0417 ms   55.66 TOPS   56.1%  var  7.0%  vs base 0.78x
+  c8 u4            0.7215 ms   80.36 TOPS   80.9%  var  5.5%  vs base 1.13x
+  c8 u4 sc         0.7228 ms   80.22 TOPS   80.8%  var  3.3%  vs base 1.13x
+  c8 o2            0.7240 ms   80.08 TOPS   80.7%  var  4.0%  vs base 1.13x
+  c8 o2 sc         0.7244 ms   80.04 TOPS   80.6%  var  5.0%  vs base 1.12x
+  c8 u8            0.7801 ms   74.33 TOPS   74.9%  var  3.3%  vs base 1.04x
+  f16o2 lb5        0.7567 ms   76.62 TOPS   77.2%  var  4.6%  vs base 1.08x
+  f16o2 lb5 sc     0.7581 ms   76.49 TOPS   77.0%  var  4.5%  vs base 1.07x
+-- shape 4096x4096x4096 gm=4 --
+  v2 base          2.0690 ms   66.43 TOPS   66.9%  var  3.2%  vs base 1.00x
+  v2 8x4           2.5098 ms   54.76 TOPS   55.2%  var  1.6%  vs base 0.82x
+  c8 u4            1.8278 ms   75.19 TOPS   75.7%  var  4.8%  vs base 1.13x
+  c8 u4 sc         1.8278 ms   75.19 TOPS   75.7%  var  3.9%  vs base 1.13x
+  c8 o2            1.8228 ms   75.40 TOPS   75.9%  var  1.5%  vs base 1.14x
+  c8 o2 sc         1.8136 ms   75.78 TOPS   76.3%  var  4.1%  vs base 1.14x
+  c8 u8            2.0156 ms   68.19 TOPS   68.7%  var  4.5%  vs base 1.03x
+  f16o2 lb5        2.0587 ms   66.76 TOPS   67.2%  var  7.5%  vs base 1.01x
+  f16o2 lb5 sc     2.0214 ms   67.99 TOPS   68.5%  var  7.3%  vs base 1.02x
+-- shape 128x4096x4096 gm=2 --
+  v2 base          0.1412 ms   30.42 TOPS   30.6%  var 14.7%  vs base 1.00x
+  v2 8x4           0.1294 ms   33.18 TOPS   33.4%  var 25.9%  vs base 1.09x
+  c8 u4            0.0989 ms   43.45 TOPS   43.8%  var 12.4%  vs base 1.43x
+  c8 u4 sc         0.1007 ms   42.66 TOPS   43.0%  var 15.2%  vs base 1.40x
+  c8 o2            0.0995 ms   43.16 TOPS   43.5%  var 13.6%  vs base 1.42x
+  c8 o2 sc         0.1002 ms   42.88 TOPS   43.2%  var 13.8%  vs base 1.41x
+  c8 u8            0.1082 ms   39.69 TOPS   40.0%  var 14.2%  vs base 1.30x
+  f16o2 lb5        0.1416 ms   30.34 TOPS   30.6%  var 17.5%  vs base 1.00x
+  f16o2 lb5 sc     0.1359 ms   31.60 TOPS   31.8%  var  9.5%  vs base 1.04x
+-- shape 512x4096x4096 gm=2 --
+  v2 base          0.3753 ms   45.77 TOPS   46.1%  var 10.4%  vs base 1.00x
+  v2 8x4           0.3577 ms   48.03 TOPS   48.4%  var  8.9%  vs base 1.05x
+  c8 u4            0.2779 ms   61.82 TOPS   62.3%  var 10.0%  vs base 1.35x
+  c8 u4 sc         0.2766 ms   62.10 TOPS   62.5%  var  7.2%  vs base 1.36x
+  c8 o2            0.2755 ms   62.35 TOPS   62.8%  var  7.1%  vs base 1.36x
+  c8 o2 sc         0.2708 ms   63.45 TOPS   63.9%  var  6.8%  vs base 1.39x
+  c8 u8            0.2723 ms   63.08 TOPS   63.5%  var  6.8%  vs base 1.38x
+  f16o2 lb5        0.4233 ms   40.59 TOPS   40.9%  var  6.2%  vs base 0.89x
+  f16o2 lb5 sc     0.4262 ms   40.31 TOPS   40.6%  var 11.6%  vs base 0.88x
+== fastc8 sc swizzle sweep (gm in 0,1,2,4,8; round-robin 9 bursts) ==
+-- swizzle 1024x1024x1024 --
+  gm=0     0.0594 ms   36.16 TOPS   36.4%  var  8.2%
+  gm=1     0.0590 ms   36.43 TOPS   36.7%  var  2.8%
+  gm=2     0.0572 ms   37.53 TOPS   37.8%  var  8.6%
+  gm=4     0.0575 ms   37.36 TOPS   37.6%  var 15.0%
+  gm=8     0.0581 ms   36.96 TOPS   37.2%  var  5.6%
+-- swizzle 2048x2048x2048 --
+  gm=0     0.2590 ms   66.34 TOPS   66.8%  var  2.6%
+  gm=1     0.2587 ms   66.40 TOPS   66.9%  var  6.0%
+  gm=2     0.2541 ms   67.62 TOPS   68.1%  var  9.3%
+  gm=4     0.2482 ms   69.22 TOPS   69.7%  var 13.8%
+  gm=8     0.2670 ms   64.35 TOPS   64.8%  var  9.0%
+-- swizzle 3072x3072x3072 --
+  gm=0     0.7329 ms   79.12 TOPS   79.7%  var  4.2%
+  gm=1     0.7354 ms   78.84 TOPS   79.4%  var  7.7%
+  gm=2     0.7306 ms   79.36 TOPS   79.9%  var  6.0%
+  gm=4     0.7317 ms   79.25 TOPS   79.8%  var  7.9%
+  gm=8     0.7365 ms   78.73 TOPS   79.3%  var  8.8%
+-- swizzle 4096x4096x4096 --
+  gm=0     1.9377 ms   70.93 TOPS   71.4%  var  8.1%
+  gm=1     1.9534 ms   70.36 TOPS   70.9%  var  5.6%
+  gm=2     1.8743 ms   73.33 TOPS   73.9%  var  2.8%
+  gm=4     1.8326 ms   75.00 TOPS   75.5%  var  2.6%
+  gm=8     1.8317 ms   75.04 TOPS   75.6%  var  4.2%
+-- swizzle 128x4096x4096 --
+  gm=0     0.0999 ms   42.99 TOPS   43.3%  var 17.8%
+  gm=1     0.1102 ms   38.98 TOPS   39.3%  var 16.2%
+  gm=2     0.0998 ms   43.05 TOPS   43.4%  var 18.4%
+  gm=4     0.0998 ms   43.04 TOPS   43.4%  var 25.8%
+  gm=8     0.1008 ms   42.59 TOPS   42.9%  var 34.9%
+-- swizzle 512x4096x4096 --
+  gm=0     0.3153 ms   54.48 TOPS   54.9%  var  9.5%
+  gm=1     0.3161 ms   54.35 TOPS   54.7%  var 11.1%
+  gm=2     0.2777 ms   61.86 TOPS   62.3%  var  7.9%
+  gm=4     0.2807 ms   61.20 TOPS   61.6%  var  5.4%
+  gm=8     0.2782 ms   61.76 TOPS   62.2%  var  7.8%
+RESULT: PASS

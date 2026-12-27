@@ -1,0 +1,42 @@
+== exactness ==
+  128x128x640 split=2: PASS
+  128x128x640 split=3: PASS
+  128x128x640 split=5: PASS
+  128x256x1280 split=3: PASS
+  256x384x1024 split=5: PASS
+  130x257x384 split=3: PASS
+  512x256x1536 split=5: PASS
+  invalid split counts (0, >K/128) rejected: PASS
+-- shape 128x4096x4096 (c8 blocks=32, K stages=32) --
+  c8         0.0912 ms   47.10 TOPS   47.4%  var  9.9%  vs c8 1.00x
+  split-2    0.1215 ms   35.35 TOPS   35.6%  var 24.3%  vs c8 0.75x
+  split-3    0.1043 ms   41.18 TOPS   41.5%  var 17.0%  vs c8 0.87x
+  split-5    0.1138 ms   37.73 TOPS   38.0%  var 70.5%  vs c8 0.80x
+    split5 kernel only     90.35 us  (median)
+    combine only           23.27 us  (median)
+-- shape 128x4096x11008 (c8 blocks=32, K stages=86) --
+  c8         0.1986 ms   58.11 TOPS   58.5%  var  3.7%  vs c8 1.00x
+  split-2    0.2082 ms   55.44 TOPS   55.8%  var  3.6%  vs c8 0.95x
+  split-3    0.1857 ms   62.16 TOPS   62.6%  var 15.2%  vs c8 1.07x
+  split-5    0.1852 ms   62.33 TOPS   62.8%  var 12.0%  vs c8 1.07x
+-- shape 128x11008x4096 (c8 blocks=86, K stages=32) --
+  c8         0.2585 ms   44.65 TOPS   45.0%  var 10.4%  vs c8 1.00x
+  split-2    0.2328 ms   49.57 TOPS   49.9%  var  9.2%  vs c8 1.11x
+  split-3    0.2320 ms   49.76 TOPS   50.1%  var  5.2%  vs c8 1.11x
+  split-5    0.2601 ms   44.38 TOPS   44.7%  var  4.2%  vs c8 0.99x
+-- shape 256x4096x4096 (c8 blocks=64, K stages=32) --
+  c8         0.1736 ms   49.47 TOPS   49.8%  var 12.8%  vs c8 1.00x
+  split-2    0.1843 ms   46.62 TOPS   47.0%  var  5.5%  vs c8 0.94x
+  split-3    0.1827 ms   47.02 TOPS   47.4%  var  9.0%  vs c8 0.95x
+  split-5    0.1981 ms   43.36 TOPS   43.7%  var  3.6%  vs c8 0.88x
+-- shape 512x4096x4096 (c8 blocks=128, K stages=32) --
+  c8         0.2611 ms   65.80 TOPS   66.3%  var  4.5%  vs c8 1.00x
+  split-2    0.3052 ms   56.30 TOPS   56.7%  var  6.2%  vs c8 0.86x
+  split-3    0.3149 ms   54.55 TOPS   54.9%  var 20.9%  vs c8 0.83x
+  split-5    0.3658 ms   46.96 TOPS   47.3%  var 10.9%  vs c8 0.71x
+-- shape 256x4096x11008 (c8 blocks=64, K stages=86) --
+  c8         0.3542 ms   65.18 TOPS   65.7%  var  5.4%  vs c8 1.00x
+  split-2    0.3375 ms   68.40 TOPS   68.9%  var  4.7%  vs c8 1.05x
+  split-3    0.3283 ms   70.32 TOPS   70.8%  var  9.5%  vs c8 1.08x
+  split-5    0.3311 ms   69.73 TOPS   70.2%  var  7.4%  vs c8 1.07x
+RESULT: PASS

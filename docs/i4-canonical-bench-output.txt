@@ -1,0 +1,7 @@
+canonical INT4 benchmark (bloodplugs.dll dev API, 5 repeats x 15 launches)
+               shape  median min ms     TOPS   %peak           range ms  exact
+      1024x1024x1024         0.0539    39.84   40.1%   0.0454- 0.0617    yes
+      2048x2048x2048         0.2435    70.56   71.1%   0.2413- 0.2454    yes
+      3072x3072x3072         0.7168    80.89   81.5%   0.7024- 0.7230    yes
+      4096x4096x4096         1.6977    80.96   81.5%   1.6771- 1.7087    yes
+       128x4096x4096         0.0859    50.00   50.4%   0.0505- 0.0982    yes

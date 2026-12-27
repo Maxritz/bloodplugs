@@ -1,0 +1,72 @@
+== exactness ==
+  i4v4_8x16_s128_u1_kernel      : PASS
+  i4v4_8x16_s128_u2_kernel      : PASS
+  i4v4_8x16_s128_u4_kernel      : PASS
+  i4v4_8x16_s132_u1_kernel      : PASS
+  i4v4_8x16_s132_u2_kernel      : PASS
+  i4v4_8x16_s132_u4_kernel      : PASS
+-- shape 512x512x512 (round-robin 9 bursts x 12, gm=4) --
+  c8             0.0210 ms   12.81 TOPS   12.9%  var 39.6%  vs c8 1.00x
+  s128_u1        0.0260 ms   10.30 TOPS   10.4%  var 203.8%  vs c8 0.80x
+  s128_u2        0.0251 ms   10.70 TOPS   10.8%  var  8.2%  vs c8 0.84x
+  s128_u4        0.0257 ms   10.46 TOPS   10.5%  var 11.4%  vs c8 0.82x
+  s132_u1        0.0258 ms   10.39 TOPS   10.5%  var 18.6%  vs c8 0.81x
+  s132_u2        0.0246 ms   10.90 TOPS   11.0%  var 10.2%  vs c8 0.85x
+  s132_u4        0.0271 ms    9.89 TOPS   10.0%  var 21.7%  vs c8 0.77x
+-- shape 768x768x768 (round-robin 9 bursts x 12, gm=4) --
+  c8             0.0301 ms   30.13 TOPS   30.3%  var 28.9%  vs c8 1.00x
+  s128_u1        0.0356 ms   25.42 TOPS   25.6%  var 15.1%  vs c8 0.84x
+  s128_u2        0.0345 ms   26.26 TOPS   26.4%  var  7.1%  vs c8 0.87x
+  s128_u4        0.0353 ms   25.69 TOPS   25.9%  var  4.2%  vs c8 0.85x
+  s132_u1        0.0360 ms   25.19 TOPS   25.4%  var  5.0%  vs c8 0.84x
+  s132_u2        0.0354 ms   25.57 TOPS   25.8%  var 15.1%  vs c8 0.85x
+  s132_u4        0.0381 ms   23.81 TOPS   24.0%  var 10.0%  vs c8 0.79x
+-- shape 1024x1024x1024 (round-robin 9 bursts x 8, gm=4) --
+  c8             0.0485 ms   44.24 TOPS   44.6%  var 22.9%  vs c8 1.00x
+  s128_u1        0.0583 ms   36.81 TOPS   37.1%  var 15.2%  vs c8 0.83x
+  s128_u2        0.0601 ms   35.73 TOPS   36.0%  var  7.7%  vs c8 0.81x
+  s128_u4        0.0602 ms   35.65 TOPS   35.9%  var 17.2%  vs c8 0.81x
+  s132_u1        0.0635 ms   33.81 TOPS   34.1%  var  3.2%  vs c8 0.76x
+  s132_u2        0.0591 ms   36.34 TOPS   36.6%  var  4.6%  vs c8 0.82x
+  s132_u4        0.0670 ms   32.06 TOPS   32.3%  var  6.3%  vs c8 0.72x
+-- shape 2048x2048x2048 (round-robin 9 bursts x 8, gm=4) --
+  c8             0.2446 ms   70.23 TOPS   70.7%  var  3.6%  vs c8 1.00x
+  s128_u1        0.3350 ms   51.28 TOPS   51.6%  var  5.0%  vs c8 0.73x
+  s128_u2        0.3322 ms   51.72 TOPS   52.1%  var  3.1%  vs c8 0.74x
+  s128_u4        0.3439 ms   49.96 TOPS   50.3%  var  8.8%  vs c8 0.71x
+  s132_u1        0.2783 ms   61.73 TOPS   62.2%  var  1.2%  vs c8 0.88x
+  s132_u2        0.2697 ms   63.69 TOPS   64.1%  var  2.0%  vs c8 0.91x
+  s132_u4        0.3020 ms   56.88 TOPS   57.3%  var  2.5%  vs c8 0.81x
+-- shape 3072x3072x3072 (round-robin 9 bursts x 8, gm=4) --
+  c8             0.7080 ms   81.90 TOPS   82.5%  var  3.3%  vs c8 1.00x
+  s128_u1        0.8200 ms   70.71 TOPS   71.2%  var  4.3%  vs c8 0.86x
+  s128_u2        0.8143 ms   71.20 TOPS   71.7%  var  3.4%  vs c8 0.87x
+  s128_u4        0.8104 ms   71.54 TOPS   72.1%  var  2.4%  vs c8 0.87x
+  s132_u1        0.8334 ms   69.57 TOPS   70.1%  var  3.8%  vs c8 0.85x
+  s132_u2        0.8156 ms   71.09 TOPS   71.6%  var 11.7%  vs c8 0.87x
+  s132_u4        0.9227 ms   62.84 TOPS   63.3%  var  9.1%  vs c8 0.77x
+-- shape 4096x4096x4096 (round-robin 9 bursts x 8, gm=4) --
+  c8             1.9777 ms   69.49 TOPS   70.0%  var  3.3%  vs c8 1.00x
+  s128_u1        2.1453 ms   64.07 TOPS   64.5%  var  1.5%  vs c8 0.92x
+  s128_u2        2.1484 ms   63.97 TOPS   64.4%  var  1.7%  vs c8 0.92x
+  s128_u4        2.1929 ms   62.67 TOPS   63.1%  var  2.7%  vs c8 0.90x
+  s132_u1        2.1235 ms   64.72 TOPS   65.2%  var  2.5%  vs c8 0.93x
+  s132_u2        2.1235 ms   64.72 TOPS   65.2%  var  1.5%  vs c8 0.93x
+  s132_u4        2.2751 ms   60.41 TOPS   60.8%  var  1.6%  vs c8 0.87x
+-- shape 128x4096x4096 (round-robin 9 bursts x 12, gm=4) --
+  c8             0.1026 ms   41.87 TOPS   42.2%  var 19.6%  vs c8 1.00x
+  s128_u1        0.1177 ms   36.49 TOPS   36.8%  var 14.9%  vs c8 0.87x
+  s128_u2        0.1127 ms   38.10 TOPS   38.4%  var 17.2%  vs c8 0.91x
+  s128_u4        0.1145 ms   37.50 TOPS   37.8%  var 10.9%  vs c8 0.90x
+  s132_u1        0.1131 ms   37.99 TOPS   38.3%  var  8.9%  vs c8 0.91x
+  s132_u2        0.1094 ms   39.26 TOPS   39.5%  var 11.3%  vs c8 0.94x
+  s132_u4        0.1293 ms   33.21 TOPS   33.4%  var  2.6%  vs c8 0.79x
+-- shape 512x4096x4096 (round-robin 9 bursts x 12, gm=4) --
+  c8             0.2846 ms   60.36 TOPS   60.8%  var  8.5%  vs c8 1.00x
+  s128_u1        0.3654 ms   47.01 TOPS   47.4%  var  2.8%  vs c8 0.78x
+  s128_u2        0.3563 ms   48.22 TOPS   48.6%  var  4.7%  vs c8 0.80x
+  s128_u4        0.3629 ms   47.35 TOPS   47.7%  var  6.9%  vs c8 0.78x
+  s132_u1        0.3139 ms   54.72 TOPS   55.1%  var  1.1%  vs c8 0.91x
+  s132_u2        0.3043 ms   56.45 TOPS   56.9%  var  2.4%  vs c8 0.94x
+  s132_u4        0.3401 ms   50.51 TOPS   50.9%  var  3.4%  vs c8 0.84x
+RESULT: PASS

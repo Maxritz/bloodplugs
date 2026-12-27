@@ -1,0 +1,70 @@
+-- 128x128x128  (c8 blocks=1, 8x4 blocks=4) --
+  ctrl    0.01400 ms    0.300 TOPS  var  43.1%
+  8x4     0.01287 ms    0.326 TOPS  var  82.4%
+  8x8     0.01447 ms    0.290 TOPS  var   8.8%
+  c8      0.01421 ms    0.295 TOPS  var  17.2%
+-- 256x256x256  (c8 blocks=4, 8x4 blocks=16) --
+  ctrl    0.01640 ms    2.046 TOPS  var   8.3%
+  8x4     0.01444 ms    2.324 TOPS  var  13.2%
+  8x8     0.01683 ms    1.993 TOPS  var  11.9%
+  c8      0.01560 ms    2.150 TOPS  var   5.9%
+-- 384x384x384  (c8 blocks=9, 8x4 blocks=36) --
+  ctrl    0.01988 ms    5.696 TOPS  var   5.3%
+  8x4     0.01651 ms    6.859 TOPS  var  14.2%
+  8x8     0.02020 ms    5.607 TOPS  var   9.1%
+  c8      0.01837 ms    6.166 TOPS  var   8.8%
+-- 512x512x512  (c8 blocks=16, 8x4 blocks=64) --
+  ctrl    0.02965 ms    9.054 TOPS  var  16.9%
+  8x4     0.02309 ms   11.624 TOPS  var  10.3%
+  8x8     0.02656 ms   10.108 TOPS  var   3.1%
+  c8      0.02164 ms   12.405 TOPS  var  10.8%
+-- 640x640x640  (c8 blocks=25, 8x4 blocks=100) --
+  ctrl    0.03585 ms   14.624 TOPS  var   8.6%
+  8x4     0.02634 ms   19.902 TOPS  var   2.8%
+  8x8     0.03276 ms   16.006 TOPS  var   9.6%
+  c8      0.02714 ms   19.320 TOPS  var   2.8%
+-- 768x768x768  (c8 blocks=36, 8x4 blocks=144) --
+  ctrl    0.04825 ms   18.778 TOPS  var  10.2%
+  8x4     0.03491 ms   25.952 TOPS  var  12.0%
+  8x8     0.04037 ms   22.443 TOPS  var   5.5%
+  c8      0.03087 ms   29.344 TOPS  var   4.1%
+-- 1024x1024x1024  (c8 blocks=64, 8x4 blocks=256) --
+  ctrl    0.08012 ms   26.804 TOPS  var  14.5%
+  8x4     0.05618 ms   38.225 TOPS  var  13.1%
+  8x8     0.06245 ms   34.389 TOPS  var  17.1%
+  c8      0.05061 ms   42.435 TOPS  var   5.3%
+-- 128x512x512  (c8 blocks=4, 8x4 blocks=16) --
+  ctrl    0.01741 ms    3.854 TOPS  var   8.5%
+  8x4     0.01609 ms    4.170 TOPS  var  12.0%
+  8x8     0.01867 ms    3.595 TOPS  var  11.0%
+  c8      0.01986 ms    3.379 TOPS  var  10.9%
+-- 256x512x512  (c8 blocks=8, 8x4 blocks=32) --
+  ctrl    0.02144 ms    6.261 TOPS  var  11.8%
+  8x4     0.01779 ms    7.546 TOPS  var   8.3%
+  8x8     0.02030 ms    6.611 TOPS  var  12.4%
+  c8      0.01911 ms    7.023 TOPS  var  10.6%
+-- 128x1024x1024  (c8 blocks=8, 8x4 blocks=32) --
+  ctrl    0.02368 ms   11.337 TOPS  var  12.1%
+  8x4     0.02012 ms   13.338 TOPS  var   7.5%
+  8x8     0.02403 ms   11.172 TOPS  var  13.6%
+  c8      0.02555 ms   10.506 TOPS  var   4.5%
+-- 256x1024x1024  (c8 blocks=16, 8x4 blocks=64) --
+  ctrl    0.03578 ms   15.004 TOPS  var  11.3%
+  8x4     0.02733 ms   19.645 TOPS  var   5.7%
+  8x8     0.03133 ms   17.136 TOPS  var   6.1%
+  c8      0.02571 ms   20.883 TOPS  var   6.1%
+-- 128x2048x2048  (c8 blocks=16, 8x4 blocks=64) --
+  ctrl    0.04725 ms   22.725 TOPS  var  17.9%
+  8x4     0.04218 ms   25.459 TOPS  var  26.4%
+  8x8     0.04479 ms   23.970 TOPS  var  22.7%
+  c8      0.04322 ms   24.844 TOPS  var  25.9%
+-- 256x2048x2048  (c8 blocks=32, 8x4 blocks=128) --
+  ctrl    0.07358 ms   29.185 TOPS  var  12.2%
+  8x4     0.05873 ms   36.563 TOPS  var  14.8%
+  8x8     0.06259 ms   34.309 TOPS  var 113.5%
+  c8      0.05390 ms   39.840 TOPS  var  16.6%
+-- 512x2048x2048  (c8 blocks=64, 8x4 blocks=256) --
+  ctrl    0.11897 ms   36.100 TOPS  var   7.6%
+  8x4     0.10025 ms   42.844 TOPS  var   4.4%
+  8x8     0.12801 ms   33.551 TOPS  var   3.4%
+  c8      0.09727 ms   44.155 TOPS  var   4.1%
