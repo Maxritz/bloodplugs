@@ -1,0 +1,114 @@
+/// SCMU measured performance-profile store (data, separate from capabilities).
+///
+/// The records are generated from profiles/gfx1031-w4a16.json by
+/// tools/build_profile_store.py into src/profile_store.blood. They are
+/// empirical measurements validated against the static capability registry
+/// (src/registry.blood) and the JSON Schema (docs/performance-profile.schema.json):
+/// capability says what a kernel can execute; these records say how fast it
+/// measured on a specific device/toolchain/kernel build. Query functions are
+/// pure metadata reads (no GPU initialisation or launches).
+namespace bloodplugs
+
+/// profile quant_mode value for non-quantised kernels (W4A16 uses 0/1/2).
+pub const PROFILE_QUANT_NONE: u32 = 3
+
+/// profile meta_layout values.
+pub const PROFILE_META_NONE: u32 = 0
+pub const PROFILE_META_TRANSPOSED: u32 = 1
+pub const PROFILE_META_ROW_MAJOR: u32 = 2
+
+/// profile distribution values.
+pub const PROFILE_DIST_SUMMARY_ONLY: u32 = 0
+pub const PROFILE_DIST_RAW_SAMPLES: u32 = 1
+
+/// A measured performance-profile record. C sees this as
+/// `bloodplugs_PerformanceProfile` (152 bytes, align 8).
+///
+/// Timing is kernel-only HIP event time in milliseconds; throughput fields are
+/// 0.0 when the source log did not record them, and min_ms/max_ms are 0.0 for
+/// summary-only records (no raw samples). flags follow the W4A16 bit layout:
+/// bits 0-1 quantisation mode, bit 2 metadata layout. For non-W4A16 kernels
+/// flags is 0, quant_mode is PROFILE_QUANT_NONE (3), and meta_layout is
+/// PROFILE_META_NONE (0). passed/deterministic are 1 for every stored record
+/// (the validator rejects failing or non-deterministic measurements).
+@repr(C)
+pub struct PerformanceProfile {
+    pub m: u64
+    pub n: u64
+    pub k: u64
+    pub median_ms: f64
+    pub variance_pct: f64
+    pub min_ms: f64
+    pub max_ms: f64
+    pub tflops: f64
+    pub effective_packed_gbs: f64
+    pub tokens_per_second: f64
+    pub kernel_id: u32
+    pub arithmetic: u32
+    pub execution: u32
+    pub quant_mode: u32
+    pub meta_layout: u32
+    pub flags: u32
+    pub vgpr: u32
+    pub lds_static_bytes: u32
+    pub lds_dynamic_bytes: u32
+    pub spills: u32
+    pub workgroup_size: u32
+    pub waves_per_block: u32
+    pub occupancy_waves_per_simd: u32
+    pub correctness_checks: u32
+    pub sample_count: u32
+    pub distribution: u32
+    pub passed: u32
+    pub deterministic: u32
+}
+
+/// Number of embedded performance-profile records.
+@export("bloodplugs_profile_count")
+pub fn profile_count() -> u64 {
+    profile_store_count()
+}
+
+/// Copy the profile record at `index` (0..profile_count()-1). Returns 0, or
+/// ERR_ARGS (-1) when the index is out of range.
+@export("bloodplugs_profile_get")
+pub fn profile_get(index: u64, mut out: PerformanceProfile) -> i32 {
+    if index >= profile_store_count() { return ERR_ARGS }
+    out = profile_store_at(index)
+    0
+}
+
+/// Copy the profile id string into `out`; returns the number of bytes written
+/// (0 for an invalid index or empty buffer). Not NUL-terminated.
+@export("bloodplugs_profile_id")
+pub fn profile_id(index: u64, mut out: [u8]) -> u64 {
+    let name = profile_store_id(index)
+    if name.len() == 0u64 || out.len() == 0u64 { return 0 }
+    let n = if out.len() < name.len() { out.len() } else { name.len() }
+    for i in 0u64..n {
+        out[i] = name.byte(i)
+    }
+    n
+}
+
+/// Copy raw timing samples of profile `index` into `out` (milliseconds).
+/// Returns the number of samples copied; 0 for summary-only records (the
+/// common case for imported historical logs) or an invalid index.
+@export("bloodplugs_profile_samples_copy")
+pub fn profile_samples_copy(index: u64, mut out: [f64]) -> u64 {
+    if index >= profile_store_count() { return 0 }
+    let n = profile_store_sample_count(index)
+    let lim = if out.len() < n { out.len() } else { n }
+    for i in 0u64..lim {
+        out[i] = profile_store_sample(index, i)
+    }
+    lim
+}
+
+// Tests (run with `blood test`)
+
+test "profile store count and struct layout fields" {
+    assert profile_store_count() > 0u64
+    // Generated data file carries 66 W4A16 measurements (checked by python tests).
+    assert profile_store_count() >= 60u64
+}

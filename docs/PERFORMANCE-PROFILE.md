@@ -2,6 +2,7 @@
 
 **Schema:** [`docs/performance-profile.schema.json`](performance-profile.schema.json) (JSON Schema Draft 2020-12).
 **Validator:** [`tools/validate_profile.py`](../tools/validate_profile.py) — `python tools/validate_profile.py <profile.json>`.
+**Canonical W4A16 dataset:** [`profiles/gfx1031-w4a16.json`](../profiles/gfx1031-w4a16.json) (66 measured records, embedded into `bloodplugs.dll` via generated `src/profile_store.blood`).
 **Seed example:** [`docs/performance-profile.example.json`](performance-profile.example.json) (3 real W4A16 log records).
 **Related:** static capability declarations live in [`docs/KERNEL-REGISTRY.md`](KERNEL-REGISTRY.md).
 
@@ -126,7 +127,7 @@ At least one non-negative number field:
 |---|---|
 | `tflops` / `tops` | `2 * m * n * k / (median_ms * 1e9)` (within 2%) |
 | `effective_packed_gbs` | W4A16: `(n * (k/2) + 2 * n * (k/32)) / (median_ms * 1e6)` — packed weights + scales (within 2%); cache-resident values may exceed DRAM bandwidth and should be noted |
-| `tokens_per_second` | `1e3 / median_ms` (within 2%) |
+| `tokens_per_second` | `m * 1e3 / median_ms` (within 2%) |
 
 ### `resources`
 
@@ -168,14 +169,61 @@ A shape the kernel *cannot* execute is a validation error. A shape it *can* exec
 
 ---
 
-## 4. Validation and example
+## 4. Embedded profile store and C ABI
+
+The canonical W4A16 profile set is [`profiles/gfx1031-w4a16.json`](../profiles/gfx1031-w4a16.json): **66 measured records** curated from the four W4A16 logs, one per unique `(kernel_id, m, n, k, flags)` tuple, all validated against the schema and the registry.
+
+| Kernel id | Kernel | Profiles | Covers |
+|---:|---|---:|---|
+| 12 | `gemm_nt_w4a16_kernel` | 20 | 10 Phase-1 large shapes (1024³–4096³, 128/512 prefill shapes) + M=8 chunk round-robin + M=16/32/64 small-M control + mode 0/2 comparisons at M=16/32 |
+| 13 | `gemv_nt_w4a16_kernel` | 7 | 5 Phase-3 row-major decode shapes (M=1,2,4 incl. 11008-wide) + M=8 chunk round-robin (2 shapes) |
+| 14–17 | `gemv_nt_w4a16_chunk{256,512,1024,2048}_kernel` | 3 + 3 + 6 + 3 | M=8 round-robin on (4096², 11008×4096, 4096×11008) row-major; id 16 also transposed at all three shapes |
+| 18 | `gemm_nt_w4a16_16x64_kernel` | 12 | M=8/16/32/64 × row/transposed mode 1 + M=16/32 transposed modes 0/2 |
+| 19 | `gemm_nt_w4a16_32x64_kernel` | 12 | same as id 18 |
+
+Curated exclusions (still in the raw logs): the 8×4096² W4A16 GEMM outlier from the Phase-3 decode table (`0.4568 ms`, superseded by the chunk round-robin `0.2212 ms`), duplicate W4A16 GEMM small-M rows from the Phase-3 log (superseded by the small-M probe), duplicate mode-1 rows from the small-M mode comparison (the M sweep is canonical), and GEMV transposed-metadata timings lacking recorded variance. Phases/timestamps/provenance are kept per record; all imported records are `summary_only` because historical logs did not store raw per-burst arrays.
+
+**Generated Blood store:** `tools/build_profile_store.py` reads the JSON (after schema + live DLL registry validation) and writes `src/profile_store.blood`; `--check` verifies the generated file is current. The hand-written `src/profiles.blood` exposes:
+
+```c
+typedef struct bloodplugs_PerformanceProfile {
+    uint64_t m, n, k;
+    double median_ms, variance_pct, min_ms, max_ms;
+    double tflops, effective_packed_gbs, tokens_per_second;
+    uint32_t kernel_id, arithmetic, execution, quant_mode, meta_layout, flags;
+    uint32_t vgpr, lds_static_bytes, lds_dynamic_bytes, spills;
+    uint32_t workgroup_size, waves_per_block, occupancy_waves_per_simd;
+    uint32_t correctness_checks, sample_count, distribution, passed, deterministic;
+} bloodplugs_PerformanceProfile;                 /* sizeof == 152, alignof == 8 */
+
+uint64_t bloodplugs_profile_count(void);                                  /* 66 */
+int32_t  bloodplugs_profile_get(uint64_t index, bloodplugs_PerformanceProfile *out); /* 0 or -1 */
+uint64_t bloodplugs_profile_id(uint64_t index, uint8_t *out, size_t out_len); /* bytes written; 0 if invalid/empty */
+uint64_t bloodplugs_profile_samples_copy(uint64_t index, double *out, size_t out_len); /* samples copied; 0 if summary_only */
+```
+
+Field conventions: `quant_mode` is 0/1/2 for W4A16 and `3` (`PROFILE_QUANT_NONE`) for non-quantised kernels; `meta_layout` is 0 none, 1 transposed `[K/32,N]`, 2 row-major `[N,K/32]`; `distribution` is 0 `summary_only`, 1 `raw_samples`; `min_ms`/`max_ms` and unrecorded throughput fields are `0.0`; `passed` and `deterministic` are 1 for every stored record. All profile queries are pure metadata reads (no GPU initialisation or launches).
+
+Workflow when profiles change:
+
+```powershell
+python tools\validate_profile.py profiles\gfx1031-w4a16.json
+python tools\build_profile_store.py profiles\gfx1031-w4a16.json -o src\profile_store.blood
+# rebuild the DLL so the embedded data is current
+blood build bloodplugs --release --emit cdylib --emit-header build\bloodplugs.h -o build\bloodplugs.dll
+python tools\build_profile_store.py --check profiles\gfx1031-w4a16.json
+```
+
+## 5. Validation and example
 
 ```powershell
 python tools\validate_profile.py docs\performance-profile.example.json
 # docs/performance-profile.example.json: PASS (3 measurements; schema + registry cross-check)
+python tools\validate_profile.py profiles\gfx1031-w4a16.json
+# profiles/gfx1031-w4a16.json: PASS (66 measurements; schema + registry cross-check)
 ```
 
-`tests/test_registry_profile.py` validates the example and checks 19 negative mutations (duplicate id, wrong kernel name/id, unsupported shape, metadata/flags mismatch, wrong arithmetic, resource/occupancy/dynamic-LDS mismatches, throughput mismatch, missing raw samples/variance, failed correctness, non-determinism, missing provenance, bad SHA-256, empty measurements, wrong schema version) plus raw-sample acceptance and stale-median rejection. Log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt).
+`tests/test_registry_profile.py` validates the example and the 66-record dataset, checks 20 negative mutations (duplicate id, wrong kernel name/id, unsupported shape, metadata/flags mismatch, wrong arithmetic, resource/occupancy/dynamic-LDS mismatches, tflops/tokens throughput mismatch, missing raw samples/variance, failed correctness, non-determinism, missing provenance, bad SHA-256, empty measurements, wrong schema version) plus raw-sample acceptance and stale-median rejection, and compares every embedded `bloodplugs_PerformanceProfile` field and id with the JSON. Log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt).
 
 Python API for tests/tools:
 
@@ -191,11 +239,11 @@ errors, warnings = VP.validate_document(doc)
 
 ---
 
-## 5. Lifecycle rules
+## 6. Lifecycle rules
 
 - **Adding a measurement:** append a record with a new unique `profile_id`; include raw `samples_ms` for new runs, kernel build SHA-256, warm-up policy, timing method, resources and provenance. Run the validator.
 - **Re-measuring the same shape/layout:** add a new `profile_id` (for example with a date/session suffix) or replace the record only when the new measurement is meant to supersede it; never rewrite raw numbers to average two sessions.
 - **Kernel rebuild:** update `kernel_build.bytes`/`sha256` only with fresh measurements from that build; old profiles remain tied to the old build and should not silently inherit new timings.
 - **Schema changes:** incompatible changes bump `schema_version` and add a new schema file; additive optional fields still require validator/test updates and a `schema_version` review.
 - **No dispatch policy here:** measured preference thresholds (for example M=8 → chunk256 candidate) belong in the planner, informed by profiles and capability, and require separate production integration approval.
-- **Profiles are not embedded in the DLL:** the static registry and the external profile data stay independent; the planner work will add a generated/embedded profile view or loader that is validated against this format.
+- **Source of truth and embedded view:** `profiles/*.json` remains the source of truth; `src/profile_store.blood` is a generated view for the planner and C ABI. Regenerate and `--check` it whenever the JSON changes; never edit the generated file by hand. Capabilities stay in `src/registry.blood` and are never derived from profiles.

@@ -2,7 +2,7 @@
 
 **Source of truth:** `src/registry.blood` (C ABI generated into `build/bloodplugs.h`).
 **Tests:** `python tests/test_registry_profile.py` (log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt)).
-**Related:** measured performance is stored separately — see [`docs/PERFORMANCE-PROFILE.md`](PERFORMANCE-PROFILE.md).
+**Related:** measured performance is stored separately — see [`docs/PERFORMANCE-PROFILE.md`](PERFORMANCE-PROFILE.md) (66-record W4A16 profile set embedded via `src/profiles.blood` / `src/profile_store.blood`; `bloodplugs_profile_count/get/id/samples_copy` C ABI).
 
 The registry declares **what a kernel can execute** under its contract. It does not declare what the dispatcher prefers. Capability is pure host metadata: reading it does not call `bloodplugs_init`, load HIP, initialise the GPU, or enable the W4A16 feature flag.
 
@@ -169,7 +169,7 @@ Ids 9–11 (and control id 2) require `K % 8 == 0`; c8 additionally requires `M,
 - Status/flag census: 11 production + 2 opt-in + 7 experimental; embedded 0–13; feature flag 12–13; dispatched 13 kernels; isolated 14–19.
 - Every VGPR/static-LDS/spill value against the compiled `.s` files (when `build/` is present), and occupancy against the formula.
 - 28 capability-predicate cases covering c8 contract limits, W4A16 layout/quant/LDS limits, generic GEMV LDS caps, chunk/small-M contracts, and unknown id.
-- Profile format validation and 19 negative cases (see `docs/PERFORMANCE-PROFILE.md`).
+- Profile format validation, 20 negative cases, and the embedded 66-record profile store vs `profiles/gfx1031-w4a16.json` (see `docs/PERFORMANCE-PROFILE.md`).
 
 ```c
 #include "bloodplugs.h"

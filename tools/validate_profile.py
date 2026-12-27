@@ -263,9 +263,9 @@ def validate_capability(doc: dict, lib, caps: dict, repo_root: Path):
             if not _close(thr["effective_packed_gbs"], exp, rel=0.02):
                 errors.append(f"{where}: effective_packed_gbs={thr['effective_packed_gbs']} != {exp:.2f}")
         if "tokens_per_second" in thr:
-            exp = 1e3 / med
+            exp = m * 1e3 / med
             if not _close(thr["tokens_per_second"], exp, rel=0.02):
-                errors.append(f"{where}: tokens_per_second={thr['tokens_per_second']} != {exp:.1f}")
+                errors.append(f"{where}: tokens_per_second={thr['tokens_per_second']} != m*1000/med={exp:.1f}")
 
         # correctness and kernel build provenance
         cor = ms["correctness"]

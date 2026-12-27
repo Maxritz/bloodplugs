@@ -250,6 +250,7 @@ def check_profiles() -> bool:
     ok &= expect_error("lds_dynamic mismatch", lambda d: d["measurements"][1]["resources"].__setitem__("lds_dynamic_bytes", 16384))
     ok &= expect_error("occupancy mismatch", lambda d: d["measurements"][0]["resources"].__setitem__("occupancy_waves_per_simd", 8))
     ok &= expect_error("throughput mismatch", lambda d: d["measurements"][0]["throughput"].__setitem__("tflops", 99.0))
+    ok &= expect_error("tokens_per_second mismatch", lambda d: d["measurements"][1]["throughput"].__setitem__("tokens_per_second", 8880.0))
     ok &= expect_error("raw_samples without samples_ms", lambda d: d["measurements"][0]["timing"].__setitem__("distribution", "raw_samples"))
     ok &= expect_error("summary_only without variance", lambda d: d["measurements"][0]["timing"].pop("variance_pct"))
     ok &= expect_error("correctness failed", lambda d: d["measurements"][0]["correctness"].__setitem__("passed", False))
@@ -281,10 +282,164 @@ def check_profiles() -> bool:
     return ok
 
 
+class PerformanceProfile(ctypes.Structure):
+    _fields_ = [
+        ("m", U64), ("n", U64), ("k", U64),
+        ("median_ms", ctypes.c_double), ("variance_pct", ctypes.c_double),
+        ("min_ms", ctypes.c_double), ("max_ms", ctypes.c_double),
+        ("tflops", ctypes.c_double), ("effective_packed_gbs", ctypes.c_double),
+        ("tokens_per_second", ctypes.c_double),
+        ("kernel_id", U32), ("arithmetic", U32), ("execution", U32),
+        ("quant_mode", U32), ("meta_layout", U32), ("flags", U32),
+        ("vgpr", U32), ("lds_static_bytes", U32), ("lds_dynamic_bytes", U32),
+        ("spills", U32), ("workgroup_size", U32), ("waves_per_block", U32),
+        ("occupancy_waves_per_simd", U32), ("correctness_checks", U32),
+        ("sample_count", U32), ("distribution", U32), ("passed", U32), ("deterministic", U32),
+    ]
+
+
+lib.bloodplugs_profile_count.restype = U64
+lib.bloodplugs_profile_count.argtypes = []
+lib.bloodplugs_profile_get.restype = I32
+lib.bloodplugs_profile_get.argtypes = [U64, ctypes.POINTER(PerformanceProfile)]
+lib.bloodplugs_profile_id.restype = U64
+lib.bloodplugs_profile_id.argtypes = [U64, ctypes.c_void_p, ctypes.c_size_t]
+lib.bloodplugs_profile_samples_copy.restype = U64
+lib.bloodplugs_profile_samples_copy.argtypes = [U64, ctypes.POINTER(ctypes.c_double), ctypes.c_size_t]
+
+
+def check_profile_store() -> bool:
+    print("\n== embedded performance-profile store (C ABI, no bloodplugs_init) ==")
+    ok = True
+    ok &= ctypes.sizeof(PerformanceProfile) == 152
+    path = ROOT / "profiles" / "gfx1031-w4a16.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    records = doc["measurements"]
+    errors, warnings = VP.validate_document(doc)
+    print(f"  profiles/gfx1031-w4a16.json: {'PASS' if not errors else 'FAIL'} ({len(records)} measurements, {len(warnings)} warnings)")
+    for e in errors[:5]:
+        print("   ", e)
+    ok &= not errors and not warnings
+    count = int(lib.bloodplugs_profile_count())
+    ok &= count == len(records) == 66
+    print(f"  embedded count={count} json={len(records)}: {count == len(records)}")
+    seen = set()
+    bad = 0
+    for idx, ms in enumerate(records):
+        pp = PerformanceProfile()
+        rc = int(lib.bloodplugs_profile_get(idx, ctypes.byref(pp)))
+        buf = ctypes.create_string_buffer(160)
+        n = int(lib.bloodplugs_profile_id(idx, buf, 160))
+        pid = buf.raw[:n].decode("ascii")
+        seen.add(pid)
+        lay, tim, thr, res, cor = ms["layout"], ms["timing"], ms["throughput"], ms["resources"], ms["correctness"]
+        exp = {
+            "m": ms["shape"]["m"], "n": ms["shape"]["n"], "k": ms["shape"]["k"],
+            "median_ms": tim["median_ms"], "variance_pct": tim.get("variance_pct", 0.0),
+            "min_ms": tim.get("min_ms", 0.0), "max_ms": tim.get("max_ms", 0.0),
+            "tflops": thr.get("tflops", 0.0),
+            "effective_packed_gbs": thr.get("effective_packed_gbs", 0.0),
+            "tokens_per_second": thr.get("tokens_per_second", 0.0),
+            "kernel_id": ms["kernel_id"],
+            "arithmetic": VP.ARITH_BY_NAME[ms["arithmetic"]],
+            "execution": VP.EXEC_BY_NAME[ms["execution"]],
+            "quant_mode": VP.QUANT_BY_NAME[lay["quant_mode"]] if ms["arithmetic"] == "W4A16" else 3,
+            "meta_layout": {"not_applicable": 0, "transposed_k32_n": 1, "row_major_n_k32": 2}[lay["metadata"]],
+            "flags": lay["flags"],
+            "vgpr": res["vgpr"], "lds_static_bytes": res["lds_static_bytes"],
+            "lds_dynamic_bytes": res["lds_dynamic_bytes"], "spills": res["spills"],
+            "workgroup_size": res["workgroup_size"], "waves_per_block": res.get("waves_per_block", res["workgroup_size"] // 32),
+            "occupancy_waves_per_simd": res["occupancy_waves_per_simd"],
+            "correctness_checks": cor["checks"],
+            "sample_count": len(tim.get("samples_ms") or []),
+            "distribution": 1 if tim["distribution"] == "raw_samples" else 0,
+            "passed": 1, "deterministic": 1,
+        }
+        good = rc == 0 and pid == ms["profile_id"]
+        for field, want in exp.items():
+            got = getattr(pp, field)
+            if isinstance(want, float):
+                good &= abs(got - want) <= 1e-12 * max(1.0, abs(want))
+            else:
+                good &= got == want
+        if not good:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAIL index {idx} id={pid!r} expected={ms['profile_id']!r}")
+        # registry cross-check through the DLL too
+        good2 = int(lib.bloodplugs_registry_supports(pp.kernel_id, pp.m, pp.n, pp.k, pp.flags)) == 1
+        if not good2:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAIL registry_supports index {idx} id={pid!r}")
+    unique = len(seen) == len(records)
+    ok &= bad == 0 and unique
+    print(f"  C ABI fields/id match JSON for all {len(records)} records, unique ids={unique}: {'PASS' if bad == 0 and unique else 'FAIL'}")
+
+    # Per-kernel census and key measured baselines.
+    by_kernel = {}
+    for idx in range(count):
+        pp = PerformanceProfile()
+        assert lib.bloodplugs_profile_get(idx, ctypes.byref(pp)) == 0
+        by_kernel[pp.kernel_id] = by_kernel.get(pp.kernel_id, 0) + 1
+    print("  profiles per kernel id:", dict(sorted(by_kernel.items())))
+    ok &= by_kernel == {12: 20, 13: 7, 14: 3, 15: 3, 16: 6, 17: 3, 18: 12, 19: 12}
+
+    def find_pid(pid: str) -> PerformanceProfile:
+        for idx in range(count):
+            buf = ctypes.create_string_buffer(160)
+            n = int(lib.bloodplugs_profile_id(idx, buf, 160))
+            if buf.raw[:n].decode("ascii") == pid:
+                pp = PerformanceProfile()
+                assert lib.bloodplugs_profile_get(idx, ctypes.byref(pp)) == 0
+                return pp
+        raise AssertionError(pid)
+
+    p_gemm = find_pid("w4a16-gemm-m4096-n4096-k4096-mode1-trans")
+    p_gemv = find_pid("w4a16-gemv-m1-n4096-k4096-mode1-row")
+    p_m4 = find_pid("w4a16-gemv-m4-n4096-k4096-mode1-row")
+    p_c256 = find_pid("chunkprobe-m8-n4096-k4096-mode1-chunk256-row")
+    p_s16 = find_pid("smallm-16x64-m8-n4096-k4096-mode1-trans")
+    spot = (
+        abs(p_gemm.median_ms - 9.9851) < 1e-12 and p_gemm.kernel_id == 12 and p_gemm.meta_layout == 1 and
+        abs(p_gemv.median_ms - 0.0358) < 1e-12 and p_gemv.lds_dynamic_bytes == 8192 and p_gemv.occupancy_waves_per_simd == 16 and
+        abs(p_m4.tokens_per_second - 35522.0) < 1e-6 and p_m4.occupancy_waves_per_simd == 4 and
+        abs(p_c256.median_ms - 0.0949) < 1e-12 and p_c256.kernel_id == 14 and p_c256.lds_dynamic_bytes == 4096 and p_c256.occupancy_waves_per_simd == 9 and
+        abs(p_s16.median_ms - 0.1665) < 1e-12 and p_s16.kernel_id == 18 and p_s16.occupancy_waves_per_simd == 2
+    )
+    ok &= spot
+    print(f"  baseline spot checks (4096^3 GEMM, 1x4096^2 GEMV, M=4 GEMV, chunk256, 16x64): {'PASS' if spot else 'FAIL'}")
+
+    # Out-of-range and raw-sample behavior (all imported profiles are summary_only).
+    pp = PerformanceProfile()
+    rc_bad = int(lib.bloodplugs_profile_get(count, ctypes.byref(pp)))
+    n_bad = int(lib.bloodplugs_profile_id(count, ctypes.create_string_buffer(16), 16))
+    buf = ctypes.create_string_buffer(10)
+    n_trunc = int(lib.bloodplugs_profile_id(0, buf, 10))
+    samples = (ctypes.c_double * 4)()
+    n_samp = int(lib.bloodplugs_profile_samples_copy(0, samples, 4))
+    n_samp_bad = int(lib.bloodplugs_profile_samples_copy(count, samples, 4))
+    edge = rc_bad == -1 and n_bad == 0 and n_trunc == 10 and n_samp == 0 and n_samp_bad == 0
+    ok &= edge
+    print(f"  out-of-range/truncation/samples-copy edge cases: {'PASS' if edge else 'FAIL'}")
+
+    # Generated Blood store must be current with the JSON document.
+    import subprocess
+    res = subprocess.run([sys.executable, str(ROOT / "tools" / "build_profile_store.py"), "--check",
+                          str(path)], capture_output=True, text=True, cwd=str(ROOT))
+    fresh = res.returncode == 0
+    print(f"  src/profile_store.blood matches generator --check: {'PASS' if fresh else 'FAIL'} {res.stdout.strip()}")
+    if not fresh:
+        print("   ", res.stderr.strip()[:300])
+    ok &= fresh
+    return ok
+
+
 def main() -> int:
     ok_reg = check_registry()
     ok_prof = check_profiles()
-    ok = ok_reg and ok_prof
+    ok_store = check_profile_store()
+    ok = ok_reg and ok_prof and ok_store
     print("\nRESULT:", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
