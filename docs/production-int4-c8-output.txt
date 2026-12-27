@@ -1,0 +1,94 @@
+Production INT4 c8 end-to-end model validation and performance benchmark (protocol v1)
+started 2026-12-27T23:48:09Z
+git commit b01465cef8b3e4e95b4be7b4213f3e28ec528e18
+model=D:\Llama-3.2-1B-Instruct-Q8_0.gguf sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3 bytes=1321083008
+GPU before init: free/total=12720.1/12868.1 MB
+uploaded token_embd fp16 (128256x2048) in 2.1s
+loaded layer 1/16 Q8-ref weights (default W4 skipped)
+loaded layer 2/16 Q8-ref weights (default W4 skipped)
+loaded layer 3/16 Q8-ref weights (default W4 skipped)
+loaded layer 4/16 Q8-ref weights (default W4 skipped)
+loaded layer 5/16 Q8-ref weights (default W4 skipped)
+loaded layer 6/16 Q8-ref weights (default W4 skipped)
+loaded layer 7/16 Q8-ref weights (default W4 skipped)
+loaded layer 8/16 Q8-ref weights (default W4 skipped)
+loaded layer 9/16 Q8-ref weights (default W4 skipped)
+loaded layer 10/16 Q8-ref weights (default W4 skipped)
+loaded layer 11/16 Q8-ref weights (default W4 skipped)
+loaded layer 12/16 Q8-ref weights (default W4 skipped)
+loaded layer 13/16 Q8-ref weights (default W4 skipped)
+loaded layer 14/16 Q8-ref weights (default W4 skipped)
+loaded layer 15/16 Q8-ref weights (default W4 skipped)
+loaded layer 16/16 Q8-ref weights (default W4 skipped)
+model + buffers ready in 9.8s (logits buffers 2 x 1.05 GB)
+quantized INT4 c8 weights layer 1/16 (per-row symmetric)
+quantized INT4 c8 weights layer 2/16 (per-row symmetric)
+quantized INT4 c8 weights layer 3/16 (per-row symmetric)
+quantized INT4 c8 weights layer 4/16 (per-row symmetric)
+quantized INT4 c8 weights layer 5/16 (per-row symmetric)
+quantized INT4 c8 weights layer 6/16 (per-row symmetric)
+quantized INT4 c8 weights layer 7/16 (per-row symmetric)
+quantized INT4 c8 weights layer 8/16 (per-row symmetric)
+quantized INT4 c8 weights layer 9/16 (per-row symmetric)
+quantized INT4 c8 weights layer 10/16 (per-row symmetric)
+quantized INT4 c8 weights layer 11/16 (per-row symmetric)
+quantized INT4 c8 weights layer 12/16 (per-row symmetric)
+quantized INT4 c8 weights layer 13/16 (per-row symmetric)
+quantized INT4 c8 weights layer 14/16 (per-row symmetric)
+quantized INT4 c8 weights layer 15/16 (per-row symmetric)
+quantized INT4 c8 weights layer 16/16 (per-row symmetric)
+INT4 c8 weights ready in 17.2s: projections 488046592 B packed+scales, LM head 131847168 B, total 619893760 B
+model + INT4 quant/upload ready in 37.9s; GPU free=5495.4 MB
+kernel exactness qkv M=1 N=3072 K=2048: path=gemv_i4 exact=True
+kernel exactness o M=1 N=2048 K=2048: path=gemv_i4 exact=True
+kernel exactness gate M=1 N=8192 K=2048: path=gemv_i4 exact=True
+kernel exactness up M=1 N=8192 K=2048: path=gemv_i4 exact=True
+kernel exactness down M=1 N=2048 K=8192: path=gemv_i4 exact=True
+kernel exactness qkv M=128 N=3072 K=2048: path=8x4 exact=True
+kernel exactness o M=128 N=2048 K=2048: path=8x4 exact=True
+kernel exactness gate M=128 N=8192 K=2048: path=c8 exact=True
+kernel exactness up M=128 N=8192 K=2048: path=c8 exact=True
+kernel exactness down M=128 N=2048 K=8192: path=8x4 exact=True
+kernel exactness lm_head M=1 N=128256 K=2048: path=gemv_i4 exact=True
+kernel exactness lm_head M=8 N=128256 K=2048: path=gemv_i4 exact=True
+evaluator probe layer0/o: packed_exact=True max_abs=2.38e-07 rel_rms=4.03e-08 passed=True
+determinism 128-token i4 forward: finite=True bit_exact=True
+quality wikitext2-test: Q8 PPL=12.7604 NLL=2.5463; INT4 PPL=1531.8130 NLL=7.3342; delta=+11904.47% KL=4.89578 top1=12.44% top5set=0.02% tailKL=4.67189 (14.9s)
+quality d1-tinystories-v2-valid: Q8 PPL=4.8684 NLL=1.5828; INT4 PPL=651.0323 NLL=6.4786; delta=+13272.49% KL=5.16439 top1=10.75% top5set=0.01% tailKL=5.43374 (7.4s)
+Q8 reference consistency: WT2 PPL=12.7604 (expected 12.760355433095368) D1 PPL=4.8684 (expected 4.8684) passed=True
+full-forward M=1: Q8 median=53.028 ms (18.9 tok/s) INT4 median=65.661 ms (15.2 tok/s)
+full-forward M=8: Q8 median=84.161 ms (95.1 tok/s) INT4 median=50.126 ms (159.6 tok/s)
+full-forward M=128: Q8 median=100.744 ms (1270.5 tok/s) INT4 median=58.370 ms (2192.9 tok/s)
+full-forward M=512: Q8 median=205.969 ms (2485.8 tok/s) INT4 median=185.846 ms (2755.0 tok/s)
+full-forward M=2048: Q8 median=796.143 ms (2572.4 tok/s) INT4 median=295.270 ms (6936.0 tok/s)
+kernel INT4 qkv M=1 N=3072 K=2048: path=gemv_i4 median=0.0513 ms (0.25 TOPS)
+kernel INT4 o M=1 N=2048 K=2048: path=gemv_i4 median=0.0448 ms (0.19 TOPS)
+kernel INT4 gate M=1 N=8192 K=2048: path=gemv_i4 median=0.0501 ms (0.67 TOPS)
+kernel INT4 up M=1 N=8192 K=2048: path=gemv_i4 median=0.0503 ms (0.67 TOPS)
+kernel INT4 down M=1 N=2048 K=8192: path=gemv_i4 median=0.0550 ms (0.61 TOPS)
+kernel INT4 lm_head M=1 N=128256 K=2048: path=gemv_i4 median=0.3933 ms (1.34 TOPS)
+kernel INT4 qkv M=8 N=3072 K=2048: path=gemv_i4 median=0.0538 ms (1.87 TOPS)
+kernel INT4 o M=8 N=2048 K=2048: path=gemv_i4 median=0.0484 ms (1.39 TOPS)
+kernel INT4 gate M=8 N=8192 K=2048: path=gemv_i4 median=0.0574 ms (4.68 TOPS)
+kernel INT4 up M=8 N=8192 K=2048: path=gemv_i4 median=0.0596 ms (4.50 TOPS)
+kernel INT4 down M=8 N=2048 K=8192: path=gemv_i4 median=0.1007 ms (2.67 TOPS)
+kernel INT4 lm_head M=8 N=128256 K=2048: path=gemv_i4 median=0.4462 ms (9.42 TOPS)
+kernel INT4 qkv M=128 N=3072 K=2048: path=8x4 median=0.0828 ms (19.45 TOPS)
+kernel INT4 o M=128 N=2048 K=2048: path=8x4 median=0.0750 ms (14.32 TOPS)
+kernel INT4 gate M=128 N=8192 K=2048: path=c8 median=0.1461 ms (29.41 TOPS)
+kernel INT4 up M=128 N=8192 K=2048: path=c8 median=0.1485 ms (28.92 TOPS)
+kernel INT4 down M=128 N=2048 K=8192: path=8x4 median=0.1627 ms (26.40 TOPS)
+kernel INT4 lm_head M=128 N=128256 K=2048: path=c8 median=1.1627 ms (57.83 TOPS)
+kernel INT4 qkv M=512 N=3072 K=2048: path=c8 median=0.1428 ms (45.12 TOPS)
+kernel INT4 o M=512 N=2048 K=2048: path=c8 median=0.1257 ms (34.18 TOPS)
+kernel INT4 gate M=512 N=8192 K=2048: path=c8 median=0.2735 ms (62.82 TOPS)
+kernel INT4 up M=512 N=8192 K=2048: path=c8 median=0.2739 ms (62.73 TOPS)
+kernel INT4 down M=512 N=2048 K=8192: path=c8 median=0.3575 ms (48.05 TOPS)
+kernel INT4 lm_head M=512 N=128256 K=2048: path=c8 median=3.5359 ms (76.07 TOPS)
+kernel INT4 qkv M=2048 N=3072 K=2048: path=c8 median=0.4098 ms (62.89 TOPS)
+kernel INT4 o M=2048 N=2048 K=2048: path=c8 median=0.2889 ms (59.47 TOPS)
+kernel INT4 gate M=2048 N=8192 K=2048: path=c8 median=0.9431 ms (72.86 TOPS)
+kernel INT4 up M=2048 N=8192 K=2048: path=c8 median=0.9665 ms (71.10 TOPS)
+kernel INT4 down M=2048 N=2048 K=8192: path=c8 median=0.9438 ms (72.81 TOPS)
+kernel INT4 lm_head M=2048 N=128256 K=2048: path=c8 median=13.9337 ms (77.22 TOPS)
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\production-int4-c8-report.json; total wall 81.0s
