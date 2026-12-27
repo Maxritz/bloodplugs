@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Maxritz/bloodplugs/docs/production-int4-c8-report.schema.json",
+  "title": "Bloodplugs Production INT4 c8 end-to-end benchmark report",
+  "description": "Protocol v1 baseline: numerical correctness, perplexity, prefill/decode performance, VRAM/memory and provenance for the unchanged production INT4 engine.",
+  "type": "object",
+  "required": [
+    "format", "schema_version", "protocol", "protocol_version", "created_utc", "phase",
+    "model", "protocol_definition", "production_unchanged", "numerical_correctness",
+    "quality", "performance", "memory", "environment", "provenance"
+  ],
+  "properties": {
+    "format": {"const": "bloodplugs.production-int4-c8-benchmark-report"},
+    "schema_version": {"const": 1},
+    "protocol": {"const": "production-int4-c8-end-to-end-benchmark-v1"},
+    "protocol_version": {"const": 1},
+    "created_utc": {"type": "string", "minLength": 1},
+    "phase": {"type": "string", "minLength": 1},
+    "model": {
+      "type": "object",
+      "required": ["name", "path", "sha256", "bytes", "weight_quant"],
+      "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "bytes": {"type": "integer", "minimum": 1}}
+    },
+    "protocol_definition": {
+      "type": "object",
+      "required": ["reference_path", "candidate_path", "quantisation", "quantisation_calibration", "boundary", "corpora", "performance_protocol", "d2_policy"],
+      "properties": {"d2_policy": {"type": "string", "pattern": "sealed"}}
+    },
+    "production_unchanged": {
+      "type": "object",
+      "required": ["int4_c8_blob", "kernel_blob_sha256", "kernel_source_sha256", "w4a16_blob", "w4a16_selector", "planner_defaults", "format"],
+      "properties": {"int4_c8_blob": {"const": true}, "w4a16_blob": {"const": true}, "w4a16_selector": {"const": true}, "planner_defaults": {"const": true}, "format": {"const": true}}
+    },
+    "numerical_correctness": {
+      "type": "object",
+      "required": ["production_kernel_exactness", "evaluator_quant_dequant_probe", "logit_determinism", "q8_reference_consistency", "all_passed"],
+      "properties": {
+        "production_kernel_exactness": {"type": "object", "required": ["checks", "all_exact", "count"]},
+        "evaluator_quant_dequant_probe": {"type": "object", "required": ["passed", "output_max_abs_diff", "output_rel_rms_diff"]},
+        "logit_determinism": {"type": "object", "required": ["finite", "bit_exact_across_two_runs", "max_abs_diff"]},
+        "q8_reference_consistency": {"type": "object", "required": ["passed", "wikitext2_test_measured_q8_ppl", "wikitext2_test_expected_ppl"]},
+        "all_passed": {"type": "boolean"}
+      }
+    },
+    "quality": {
+      "type": "object",
+      "required": ["wikitext2-test", "d1-tinystories-v2-valid"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["label", "windows", "context", "rows", "quality"],
+        "properties": {
+          "quality": {
+            "type": "object",
+            "required": ["perplexity_and_distribution", "tail_and_logit"],
+            "properties": {
+              "perplexity_and_distribution": {
+                "type": "object",
+                "required": ["q8_nll", "w4_nll", "q8_ppl", "w4_ppl", "ppl_delta_pct", "kl_mean", "top1_agreement", "top5_set_equal"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "performance": {
+      "type": "object",
+      "required": ["full_forward", "kernel_projection_shapes", "protocol"],
+      "properties": {
+        "full_forward": {"type": "array", "minItems": 5, "maxItems": 5},
+        "kernel_projection_shapes": {"type": "array", "minItems": 5, "maxItems": 5}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["gpu_total_mb", "gpu_used_after_model_mb", "system_peak_working_set_mb", "logical_int4_candidate_weight_bytes", "logical_q8_reference_weight_bytes"]
+    },
+    "environment": {
+      "type": "object",
+      "required": ["gpu_identity", "driver_version", "runtime_versions"],
+      "properties": {"runtime_versions": {"type": "object", "required": ["compiler", "bloodplugs_dll", "production_blob", "production_kernel_source", "eval_helper_source", "eval_helper_hsaco"]}}
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["script", "evaluator_model", "helper_kernels", "git_commit", "protocol_frozen_before_run"]
+    }
+  }
+}

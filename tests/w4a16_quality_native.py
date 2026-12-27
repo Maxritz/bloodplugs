@@ -636,10 +636,18 @@ class NativeModel:
         self.klaunch("eval_rmsnorm_kernel", T, 256,
                      [GP.ptr_arg(self.x), GP.ptr_arg(self.out_norm), GP.ptr_arg(self.h),
                       ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN), ctypes.c_float(EPS)])
-        rc = int(lib.bloodplugs_dev_gemm_f16(self.h, self.embed, logits_dst, T, VOCAB, HIDDEN))
-        assert rc == 0, f"lm head rc={rc}"
+        self.lm_head(variant, self.h, logits_dst, T, VOCAB, HIDDEN)
         rc = int(lib.bloodplugs_sync()); assert rc == 0
         return {"saved_layers": saved, "proj_errors": proj_err}
+
+    def lm_head(self, variant: str, h_ptr: int, logits_dst: int, T: int, N: int, K: int):
+        """Default LM head (Q8_0-dequantised FP16 tied embedding via f16 GEMM).
+
+        Evaluator-only model variants may override this method; the default
+        path is unchanged for existing Q8/W4A16 evaluations.
+        """
+        rc = int(lib.bloodplugs_dev_gemm_f16(h_ptr, self.embed, logits_dst, T, N, K))
+        assert rc == 0, f"lm head rc={rc}"
 
     def capture_error(self, layer, name, a_ptr, c_q8_ptr, T, N, K):
         # compute W4 projection on the same input and compare outputs on host
