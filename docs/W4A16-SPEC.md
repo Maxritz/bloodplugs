@@ -367,7 +367,11 @@ Validation and dispatch as implemented:
 - `flags` in 0..7, mode `(flags & 3) != 3`; `group_size == 32` (only G=32 kernels exist); `k >= 32` and `k % 32 == 0`.
 - Lengths: `a_len = m*k` f16 elements, `w_len = n*(k/2)` bytes, `scales_len = zeros_len = n*(k/32)` f16 elements, `c_len = m*n` f32 elements (`ERR_LENGTH -2` otherwise).
 - Device pointers: non-null; `A`, `W` 16-byte aligned; `scales`/`zeros` 2-byte aligned; `C` 4-byte aligned.
-- Layout-aware deterministic dispatch: `flags & BP_W4_META_ROW` (row-major metadata) → **GEMV path** (`gemv_nt_w4a16_kernel`), requires `1 <= M <= 8` and `gemv_mt(M) * ceil((K/2)/512)*512 * 4 <= 65536`; otherwise returns `ERR_ARGS`. Transposed metadata (flag clear) → **GEMM path** (`gemm_nt_w4a16_kernel`, 64×64 tile, ragged M/N, any M≥1). M=1,2,4 are the validated decode winners; M=8+ should use transposed metadata/GEMM (the measured faster path).
+- **Measured deterministic dispatch** (identical in launch path and `bloodplugs_w4a16_select_kernel`):
+  - `M <= 4` and `gemv_mt(M) * ceil((K/2)/512)*512 * 4 <= 65536` → **GEMV path** (`gemv_nt_w4a16_kernel`). GEMV supports both metadata layouts (row-major is faster; transposed is still far faster than GEMM for M≤4).
+  - Otherwise (`M >= 5`, including the measured M=8 boundary, or GEMV LDS overflow) → **GEMM path** (`gemm_nt_w4a16_kernel`, 64×64 tile, ragged M/N, requires **transposed** metadata).
+  - Row-major metadata (`flags bit 2`) with `M >= 5` (or when GEMV LDS overflows) returns `ERR_ARGS (-1)`: the GEMM candidate needs transposed metadata and conversion/preparation is an explicit model-loading step. It is not silently routed to the ~2× slower M=8 GEMV path.
+  - `bloodplugs_w4a16_select_kernel(m, n, k, group_size, flags) -> i32` exposes the pure planner decision: `12` = GEMM, `13` = GEMV (same values as bridge kernel ids), negative = error.
 - Host API always requires non-null `zeros` of full length even for symmetric mode (contents ignored); this avoids nullable-slice FFI traps.
 - `bloodplugs_matrix_unit_*` W4A16 modes are not yet added; existing modes unchanged.
 
@@ -621,4 +625,23 @@ Implemented after the revised architecture review ([`SCMU-REVISED-ARCHITECTURE.m
 - **Plugin-level tests:** `tests/test_w4a16_dll.py` ([`docs/test-w4a16-dll-output.txt`](test-w4a16-dll-output.txt)) verifies disabled-by-default gating, invalid group/k/flags/GEMV-M rejection, host + device exactness on 7 host cases (modes 0/1/2, row-major GEMV M=1/2/4/8 with ragged N, transposed GEMM M=16/33 with ragged M/N and `group_m=2`) and device misalignment rejection. All PASS.
 - **Regression checks:** `blood check` ok, `blood test` 9/9, `tests/test_dll.py` PASS (all existing correctness cases incl. six ragged INT4 cases), `tests/i4_canonical_bench.py` exact on all shapes (43.47 / 71.52 / 83.96 / 84.18 / 41.18 TOPS on 1024³–128×4096² in the verification run). The production blob and c8 kernel were not modified.
 
-**Dispatch decision implemented:** row-major metadata (`BP_W4_META_ROW`) selects GEMV for validated M=1..8 decode paths (M=1,2,4 measured winners; M=8 supported but GEMM is the preferred path), with LDS-fit validation; transposed metadata selects the 64×64 GEMM for any M including M=8 and prefill. Callers retain/choose the physical layout explicitly at weight-preparation time per the revised architecture; no per-invocation metadata transposition occurs.
+**Dispatch decision (corrected in §16):** `M <= 4` with LDS fit selects GEMV (both metadata layouts supported; row-major is faster); `M >= 5` selects the 64×64 GEMM and requires transposed metadata. Row-major metadata at `M >= 5` is rejected rather than running the slower GEMV. Callers retain/choose the physical layout explicitly at weight-preparation time per the revised architecture; no per-invocation metadata transposition occurs.
+
+---
+
+## 16. Dispatch boundary correction (M=8) and kernel-selection regression test
+
+The Phase 4 initial policy routed row-major metadata to GEMV for `1 <= M <= 8`, relying on the 64 KiB LDS fit check as the only gate. The measured M=8 data (docs/w4a16-gemv-probe-output.txt) contradicts that: W4A16 GEMV 0.4488 ms vs 64×64 W4A16 GEMM 0.2283 ms at 8x4096x4096 (**GEMM 1.97× faster**). LDS fit proves only that GEMV can execute, not that it is the fastest candidate.
+
+Corrected policy (`select_w4_kernel` in `src/lib.blood`):
+- `M <= 4` and GEMV LDS `<= 65536` bytes -> GEMV (both metadata layouts; row-major preferred, transposed also supported and still faster than GEMM).
+- `M >= 5` (including M=8) or GEMV LDS overflow -> GEMM, which requires transposed metadata.
+- Row-major metadata with `M >= 5` (or LDS overflow) -> `ERR_ARGS`; no silent fallback to GEMV and no per-call metadata transposition.
+- Both the launch path and the new pure query export `bloodplugs_w4a16_select_kernel` call the same selector.
+
+Regression tests added (`tests/test_w4a16_dll.py`, log `docs/test-w4a16-dll-output.txt`; native Blood test updated):
+- Direct kernel-selection assertions via `bloodplugs_w4a16_select_kernel`: M=1,2,4 (both layouts) -> 13 (GEMV); M=5,8,16,64 transposed -> 12 (GEMM); M=8 row-major -> -1; M=4,K=11008 row-major -> -1 (GEMV LDS 90,112 B > 64 KiB, row-major cannot GEMM), same shape transposed -> 12 (GEMM); M=1,K=11008 row-major -> 13 (GEMV).
+- Host and device APIs: M=8 row-major rejected (`ERR_ARGS`), M=8 transposed GEMM exact (max_err 5.7e-7 host, 1.3e-6 device), M=4 transposed GEMV exact; all previous mode/layout/ragged cases pass.
+- `blood check` ok, `blood test` 9/9 PASS, plugin tests PASS; existing production APIs untouched.
+
+This closes the M=8 boundary correction; next in the revised sequence are M=8 K-chunked LDS experiments, 16×64/32×64 small-M GEMM variants, the capability registry and measured planner, then transformer projection validation.

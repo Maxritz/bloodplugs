@@ -365,7 +365,7 @@ int32_t bloodplugs_dev_gemm_w4a16(
 int32_t bloodplugs_dev_gemm_w4a16_ex(/* same + uint64_t group_m */);
 ```
 
-`flags`: bits 0–1 mode (0 unsigned, 1 symmetric z=8, 2 signed two's-complement), bit 2 metadata layout (0 transposed `[K/32,N]` → GEMM path; 1 row-major `[N,K/32]` → GEMV path, `1 ≤ M ≤ 8` and LDS fit). `group_size` must be 32; `K % 32 == 0`. Full rules in [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) §6.
+`flags`: bits 0–1 mode (0 unsigned, 1 symmetric z=8, 2 signed two's-complement), bit 2 metadata layout (0 transposed `[K/32,N]`, 1 row-major `[N,K/32]`). Dispatch: `M ≤ 4` + LDS fit → GEMV (both layouts); `M ≥ 5` incl. M=8 → GEMM (transposed metadata only; row-major rejected). Pure selector: `int32_t bloodplugs_w4a16_select_kernel(uint64_t m, uint64_t n, uint64_t k, uint64_t group_size, uint64_t flags)` returns `12` (GEMM), `13` (GEMV) or negative. `group_size` must be 32; `K % 32 == 0`. Full rules in [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) §6/§16.
 
 ### SCMU device fragments
 
@@ -627,9 +627,10 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 - **C ABI:**
   - Host-buffer: `bloodplugs_gemm_w4a16(a, w, scales, zeros, c, m, n, k, group_size, flags)` and `_ex` (+ `group_m`).
   - Device-resident: `bloodplugs_dev_gemm_w4a16(a, w, scales, zeros, c, m, n, k, group_size, flags)` and `_ex`.
-  - Flags: bits 0–1 mode (`0` unsigned, `1` symmetric z=8, `2` signed two's-complement); bit 2 metadata layout (`0` transposed `[K/32,N]` → GEMM path, `1` row-major `[N,K/32]` → GEMV path for `1 ≤ M ≤ 8` with LDS-fit check).
+  - Flags: bits 0–1 mode (`0` unsigned, `1` symmetric z=8, `2` signed two's-complement); bit 2 metadata layout (`0` transposed `[K/32,N]`, `1` row-major `[N,K/32]`).
+  - **Measured dispatch policy:** `M ≤ 4` with 64 KiB LDS fit → GEMV (both metadata layouts supported; row-major faster); `M ≥ 5` including M=8 → GEMM, requiring **transposed** metadata. Row-major metadata at `M ≥ 5` returns `ERR_ARGS` instead of silently running the ~2× slower M=8 GEMV. Pure query: `bloodplugs_w4a16_select_kernel(m,n,k,group_size,flags)` returns `12` (GEMM), `13` (GEMV) or negative.
   - `group_size` must be 32; `K % 32 == 0`, `K ≥ 32`; device pointers aligned (A/W 16 B, metadata 2 B, C 4 B).
-- **Validation:** `tests/test_w4a16_dll.py` — host + device exactness across modes/layouts/ragged shapes, default-off gating, error rejection, misalignment rejection, `last_kernel_ms`; raw log [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt). `blood test` is now 9/9; existing `tests/test_dll.py` and canonical INT4 benchmark remain PASS/exact.
+- **Validation:** `tests/test_w4a16_dll.py` — direct kernel-selection assertions (M=1,2,4 → GEMV; M=5,8,16,64 transposed → GEMM; M=8 row-major → rejected; LDS-overflow cases), host + device exactness across modes/layouts/ragged shapes, default-off gating, error/misalignment rejection, `last_kernel_ms`; raw log [`docs/test-w4a16-dll-output.txt`](docs/test-w4a16-dll-output.txt). `blood test` is now 9/9; existing `tests/test_dll.py` and canonical INT4 benchmark remain PASS/exact.
 - **Architecture review:** [`docs/SCMU-REVISED-ARCHITECTURE.md`](docs/SCMU-REVISED-ARCHITECTURE.md) records the revised four-layer SCMU architecture (numerical contract → physical layout → execution strategy → kernel selection) and the next steps (M=8 LDS experiments, small-M GEMM tiles, kernel registry/planner, transformer benchmarks).
 
 ---

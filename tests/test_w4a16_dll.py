@@ -46,6 +46,10 @@ lib.bloodplugs_dev_gemm_w4a16_ex.argtypes = [U64] * 11
 lib.bloodplugs_dev_gemm_w4a16_ex.restype = I32
 lib.bloodplugs_last_kernel_ms.restype = F64
 lib.bloodplugs_sync.restype = I32
+lib.bloodplugs_w4a16_select_kernel.argtypes = [U64] * 5
+lib.bloodplugs_w4a16_select_kernel.restype = I32
+W4_PATH_GEMM = 12
+W4_PATH_GEMV = 13
 
 
 def make_case(n, k, mode, rng):
@@ -92,7 +96,8 @@ def host_tests(rng):
         (1, 65, 96, 1, True, None),
         (4, 33, 128, 0, True, None),
         (2, 64, 64, 2, True, None),
-        (8, 32, 64, 1, True, 2),
+        (4, 32, 64, 1, False, 2),      # transposed metadata, M=4 still GEMV
+        (8, 32, 64, 1, False, 2),      # M=8 -> GEMM (transposed metadata)
         (16, 65, 96, 1, False, None),
         (33, 130, 32, 0, False, 2),
         (16, 65, 96, 2, False, None),
@@ -111,12 +116,43 @@ def host_tests(rng):
         ref = a.astype(np.float64) @ w16.astype(np.float64).T
         tag = f"{m}x{n}x{k} mode={mode} {'gemv' if meta_row else 'gemm'}"
         ok_all &= check_close(c, ref, tag)
+        # M>=5 must reject row-major metadata rather than run slower GEMV.
+        if m >= 5 and meta_row:
+            ok_all &= False
+    # Explicit M=8 boundary: row-major metadata rejected; transposed -> GEMM.
+    a8 = rng.normal(0.0, 1.0, size=(8, 32)).astype(np.float16)
+    _w16, w8, sc8, zr8 = make_case(4, 32, 1, rng)
+    c8 = np.zeros((8, 4), dtype=np.float32)
+    rc_rej = call_host(a8, w8, sc8, zr8, c8, 8, 4, 32, 5)
+    print(f"  host M=8 row-major rejected: {rc_rej == -1} (rc={rc_rej})")
+    ok_all &= (rc_rej == -1)
     return ok_all
 
 
 def validation_tests(rng):
     print("== validation / feature flag ==")
     ok = True
+    sel = lib.bloodplugs_w4a16_select_kernel
+    # (m, n, k, group, flags, expected path) — measured dispatch boundary.
+    checks = [
+        (1, 4096, 4096, 32, 5, W4_PATH_GEMV),
+        (2, 4096, 4096, 32, 5, W4_PATH_GEMV),
+        (4, 4096, 4096, 32, 5, W4_PATH_GEMV),
+        (4, 4096, 4096, 32, 1, W4_PATH_GEMV),   # transposed layout, M=4 -> GEMV
+        (5, 4096, 4096, 32, 1, W4_PATH_GEMM),
+        (8, 4096, 4096, 32, 1, W4_PATH_GEMM),   # measured M=8 boundary -> GEMM
+        (8, 4096, 4096, 32, 5, -1),             # row-major M=8 rejected
+        (16, 4096, 4096, 32, 1, W4_PATH_GEMM),
+        (64, 4096, 4096, 32, 1, W4_PATH_GEMM),
+        (4, 4096, 11008, 32, 5, -1),            # GEMV LDS >64 KiB, row-major cannot GEMM
+        (4, 4096, 11008, 32, 1, W4_PATH_GEMM),
+        (1, 4096, 11008, 32, 5, W4_PATH_GEMV),
+    ]
+    for (m, n, k, gs, fl, exp) in checks:
+        got = sel(m, n, k, gs, fl)
+        good = got == exp
+        print(f"  select M={m} K={k} flags={fl}: {got} {'OK' if good else 'FAIL(expected %d)' % exp}")
+        ok &= good
     a = rng.normal(0.0, 1.0, size=(1, 32)).astype(np.float16)
     w16, wpack, sc, zr = make_case(4, 32, 1, rng)
     c = np.zeros((1, 4), dtype=np.float32)
@@ -158,6 +194,7 @@ def device_tests(rng):
     print("== device API ==")
     ok_all = True
     for (m, n, k, mode, meta_row) in [(1, 65, 96, 1, True),
+                                      (8, 65, 96, 1, False),
                                       (16, 65, 96, 0, False)]:
         a = rng.normal(0.0, 1.0, size=(m, k)).astype(np.float16)
         w16, wpack, sc, zr = make_case(n, k, mode, rng)
@@ -181,6 +218,16 @@ def device_tests(rng):
         ok_all &= (rc_al == -1)
         for p in (da, dw, dsc, dz, dc):
             assert lib.bloodplugs_dev_free(p) == 0
+    # Device API M=8 row-major must be rejected too.
+    a8 = rng.normal(0.0, 1.0, size=(8, 32)).astype(np.float16)
+    _w16, w8, sc8, zr8 = make_case(4, 32, 1, rng)
+    c8 = np.zeros((8, 4), dtype=np.float32)
+    ptrs = [dev_alloc_copy(x) for x in (a8, w8, sc8, zr8, c8)]
+    rc = lib.bloodplugs_dev_gemm_w4a16(*ptrs, 8, 4, 32, 32, 5)
+    print(f"  dev M=8 row-major rejected: {rc == -1} (rc={rc})")
+    ok_all &= (rc == -1)
+    for p in ptrs:
+        assert lib.bloodplugs_dev_free(p) == 0
     return ok_all
 
 

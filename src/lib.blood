@@ -34,6 +34,9 @@ pub const KERNEL_I4_8X4: u32 = 10
 pub const KERNEL_I4_C8: u32 = 11
 pub const KERNEL_W4A16_GEMM: u32 = 12
 pub const KERNEL_W4A16_GEMV: u32 = 13
+/// Selector return values (identical to the bridge kernel ids).
+pub const W4_PATH_GEMM: i32 = 12
+pub const W4_PATH_GEMV: i32 = 13
 
 /// W4A16 flags (docs/W4A16-SPEC.md): bits 0-1 = quantisation mode,
 /// bit 2 = metadata layout (0 = transposed [K/32,N] -> GEMM path,
@@ -328,17 +331,32 @@ fn launch_w4_gemm(da: u64, dw: u64, dsc: u64, dz: u64, dc: u64,
     0
 }
 
-/// Layout-aware W4A16 dispatch: row-major metadata (flags bit 2 set) selects
-/// the decode/batched GEMV kernel (1 <= M <= 8, activation fits 64 KiB LDS);
-/// transposed metadata selects the 64x64 GEMM kernel (any M, ragged M/N).
+/// Measured dispatch policy (docs/W4A16-SPEC.md §16):
+///   M <= 4 and GEMV activation fits 64 KiB LDS -> GEMV (either metadata layout;
+///     row-major is faster, transposed is still faster than GEMM)
+///   otherwise (M >= 5 incl. M=8, or GEMV LDS overflow) -> GEMM, which requires
+///     transposed metadata. Row-major metadata with M >= 5 is rejected rather
+///     than silently falling back to the ~2x slower M=8 GEMV path.
+fn select_w4_kernel(m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    let v = validate_w4_shape(m, n, k, group_size, flags)
+    if v != 0 { return v }
+    if m == 0 || n == 0 { return ERR_ARGS }
+    if m <= 4 && w4_gemv_lds(m, k) <= 65536 { return W4_PATH_GEMV }
+    if (flags & W4_FLAG_META_ROW) != 0 { return ERR_ARGS }
+    W4_PATH_GEMM
+}
+
 fn launch_w4a16(da: u64, dw: u64, dsc: u64, dz: u64, dc: u64,
-                m: u64, n: u64, k: u64, group_m: u64, flags: u64) -> i32 needs { Bridge } {
-    if (flags & W4_FLAG_META_ROW) != 0 {
-        if m == 0 || m > 8 { return ERR_ARGS }
-        if w4_gemv_lds(m, k) > 65536 { return ERR_ARGS }
+                m: u64, n: u64, k: u64, group_m: u64, group_size: u64,
+                flags: u64) -> i32 needs { Bridge } {
+    let sel = select_w4_kernel(m, n, k, group_size, flags)
+    if sel == W4_PATH_GEMV {
         return launch_w4_gemv(da, dw, dsc, dz, dc, m, n, k, flags)
     }
-    launch_w4_gemm(da, dw, dsc, dz, dc, m, n, k, group_m, flags)
+    if sel == W4_PATH_GEMM {
+        return launch_w4_gemm(da, dw, dsc, dz, dc, m, n, k, group_m, flags)
+    }
+    sel
 }
 
 /// Enable/disable the W4A16 C ABI (default disabled; opt-in feature flag).
@@ -352,9 +370,17 @@ pub fn set_w4a16_enabled(v: u64) -> u64 {
     }
 }
 
+/// Pure W4A16 planner query: returns 13 (GEMV), 12 (GEMM), or negative error.
+/// Uses the same measured policy as the launch path (no GPU work).
+@export("bloodplugs_w4a16_select_kernel")
+pub fn w4a16_select_kernel(m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
+    select_w4_kernel(m, n, k, group_size, flags)
+}
+
 fn run_w4_copy(da: u64, dw: u64, dsc: u64, dz: u64, dc: u64,
                a: [f16], w: [u8], scales: [f16], zeros: [f16], mut c: [f32],
-               m: u64, n: u64, k: u64, group_m: u64, flags: u64) -> i32 needs { Bridge } {
+               m: u64, n: u64, k: u64, group_m: u64, group_size: u64,
+               flags: u64) -> i32 needs { Bridge } {
     let w0 = Bridge.bp_bridge_write_f16(da, a)
     if w0 != 0 { return ERR_COPY }
     let w1 = Bridge.bp_bridge_write_u8(dw, w)
@@ -363,7 +389,7 @@ fn run_w4_copy(da: u64, dw: u64, dsc: u64, dz: u64, dc: u64,
     if w2 != 0 { return ERR_COPY }
     let w3 = Bridge.bp_bridge_write_f16(dz, zeros)
     if w3 != 0 { return ERR_COPY }
-    let l = launch_w4a16(da, dw, dsc, dz, dc, m, n, k, group_m, flags)
+    let l = launch_w4a16(da, dw, dsc, dz, dc, m, n, k, group_m, group_size, flags)
     if l != 0 { return l }
     let s = Bridge.bp_bridge_sync()
     if s != 0 { return ERR_SYNC }
@@ -378,9 +404,8 @@ fn gemm_w4a16_host(a: [f16], w: [u8], scales: [f16], zeros: [f16], mut c: [f32],
                                 m, n, k, group_size, flags)
     if v != 0 { return v }
     if m == 0 || n == 0 { return 0 }
-    if (flags & W4_FLAG_META_ROW) != 0 {
-        if m > 8 || w4_gemv_lds(m, k) > 65536 { return ERR_ARGS }
-    }
+    let sel = select_w4_kernel(m, n, k, group_size, flags)
+    if sel != W4_PATH_GEMV && sel != W4_PATH_GEMM { return sel }
     let init = ensure_ready_w4()
     if init != 0 { return init }
     let ng = k / 32
@@ -413,7 +438,7 @@ fn gemm_w4a16_host(a: [f16], w: [u8], scales: [f16], zeros: [f16], mut c: [f32],
         return ERR_OOM
     }
     let code = run_w4_copy(da, dw, dsc, dz, dc, a, w, scales, zeros, mut c,
-                           m, n, k, group_m, flags)
+                           m, n, k, group_m, group_size, flags)
     let _ = Bridge.bp_bridge_free(da)
     let _ = Bridge.bp_bridge_free(dw)
     let _ = Bridge.bp_bridge_free(dsc)
@@ -424,8 +449,11 @@ fn gemm_w4a16_host(a: [f16], w: [u8], scales: [f16], zeros: [f16], mut c: [f32],
 
 /// W4A16 NT GEMM: C[m,n] (f32) = A_fp16[m,k] @ dequant(W_u4[n,k])^T.
 /// flags bits 0-1: 0=unsigned, 1=symmetric (z=8), 2=signed two's-complement;
-/// bit 2: metadata layout (0 = transposed [K/32,N] GEMM, 1 = row-major [N,K/32]
-/// GEMV for M<=8). group_size must be 32. Requires bloodplugs_set_w4a16_enabled(1).
+/// bit 2: metadata layout (0 = transposed [K/32,N], 1 = row-major [N,K/32]).
+/// Dispatch: M<=4 and LDS fit -> GEMV (both layouts supported; row-major is
+/// faster); M>=5 (incl. M=8) -> GEMM, requiring transposed metadata (row-major
+/// is rejected with ERR_ARGS). group_size must be 32.
+/// Requires bloodplugs_set_w4a16_enabled(1).
 @export("bloodplugs_gemm_w4a16")
 pub fn gemm_w4a16(a: [f16], w: [u8], scales: [f16], zeros: [f16], mut c: [f32],
                   m: u64, n: u64, k: u64, group_size: u64, flags: u64) -> i32 {
@@ -920,12 +948,11 @@ fn dev_gemm_w4a16_impl(a: u64, w: u64, sc: u64, zr: u64, c: u64,
     if (a & 15) != 0 || (w & 15) != 0 || (sc & 1) != 0 || (zr & 1) != 0 || (c & 3) != 0 {
         return ERR_ARGS
     }
-    if (flags & W4_FLAG_META_ROW) != 0 {
-        if m > 8 || w4_gemv_lds(m, k) > 65536 { return ERR_ARGS }
-    }
+    let sel = select_w4_kernel(m, n, k, group_size, flags)
+    if sel != W4_PATH_GEMV && sel != W4_PATH_GEMM { return sel }
     let init = ensure_ready_w4()
     if init != 0 { return init }
-    launch_w4a16(a, w, sc, zr, c, m, n, k, group_m, flags)
+    launch_w4a16(a, w, sc, zr, c, m, n, k, group_m, group_size, flags)
 }
 
 /// Device-resident W4A16 GEMM/GEMV (no host copies). See bloodplugs_gemm_w4a16.
@@ -1055,6 +1082,16 @@ test "w4a16 validation checks layout, group size and lengths" {
     assert validate_w4_shape(1, 1, 33, 32, 1) == ERR_ARGS
     assert validate_w4_shape(1, 1, 32, 32, 8) == ERR_ARGS
     assert validate_w4_shape(1, 1, 32, 32, 3) == ERR_ARGS
+    // Measured dispatch boundary: GEMV only for M<=4 with LDS fit; M=8 -> GEMM.
+    assert w4a16_select_kernel(1, 64, 4096, 32, 5) == W4_PATH_GEMV
+    assert w4a16_select_kernel(4, 64, 4096, 32, 5) == W4_PATH_GEMV
+    assert w4a16_select_kernel(4, 64, 4096, 32, 1) == W4_PATH_GEMV
+    assert w4a16_select_kernel(8, 64, 4096, 32, 5) == ERR_ARGS
+    assert w4a16_select_kernel(8, 64, 4096, 32, 1) == W4_PATH_GEMM
+    assert w4a16_select_kernel(16, 64, 4096, 32, 1) == W4_PATH_GEMM
+    assert w4a16_select_kernel(4, 64, 11008, 32, 5) == ERR_ARGS  // GEMV LDS overflow, row-major cannot use GEMM
+    assert w4a16_select_kernel(4, 64, 11008, 32, 1) == W4_PATH_GEMM
+    assert w4a16_select_kernel(1, 64, 11008, 32, 5) == W4_PATH_GEMV
     // W4A16 is behind an explicit opt-in flag: disabled by default.
     assert gemm_w4a16(a, w, sc, zr, mut c, 1, 1, 32, 32, 5) == ERR_ARGS
     let _ = set_w4a16_enabled(1)
