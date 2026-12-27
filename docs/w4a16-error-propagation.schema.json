@@ -1,0 +1,137 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/Maxritz/bloodplugs/docs/w4a16-error-propagation.schema.json",
+  "title": "Bloodplugs W4A16 error-propagation diagnostic report",
+  "description": "Versioned schema for the W4A16 post-v5 error-propagation diagnostic (Q8_0 reference vs frozen v3 combined-kl-g32). Accepts captures from both model paths and preserves traceable per-layer/per-token records or references.",
+  "type": "object",
+  "required": [
+    "format", "schema_version", "phase", "created_utc", "run_status", "models",
+    "datasets", "evaluator", "parity", "capture_manifest", "layer_metrics",
+    "projection_metrics", "final_logits", "token_frequency", "gpu_environment",
+    "observations", "interpretations", "unresolved_questions", "conclusion",
+    "production_unchanged", "provenance"
+  ],
+  "properties": {
+    "format": {"const": "bloodplugs.w4a16-error-propagation-report"},
+    "schema_version": {"const": 1},
+    "phase": {"type": "string", "minLength": 1},
+    "created_utc": {"type": "string", "minLength": 1},
+    "run_status": {
+      "type": "object",
+      "required": ["diagnostic_complete", "missing_records", "missing_record_ids", "deviations_from_plan", "actual_gpu_seconds", "actual_wall_seconds"],
+      "properties": {
+        "diagnostic_complete": {"type": "boolean"},
+        "missing_records": {"type": "integer", "minimum": 0},
+        "missing_record_ids": {"type": "array"},
+        "deviations_from_plan": {"type": "array"},
+        "actual_gpu_seconds": {"type": "number", "minimum": 0},
+        "actual_wall_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "models": {
+      "type": "object",
+      "required": ["reference", "candidate"],
+      "properties": {
+        "reference": {
+          "type": "object",
+          "required": ["role", "name", "path", "sha256", "weight_quant"],
+          "properties": {"role": {"const": "reference"}, "name": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "weight_quant": {"type": "string"}}
+        },
+        "candidate": {
+          "type": "object",
+          "required": ["role", "name", "candidate", "manifest", "manifest_sha256", "combined_layer_digest_sha256"],
+          "properties": {"role": {"const": "candidate"}, "name": {"type": "string"}, "candidate": {"type": "string"}, "manifest": {"type": "string"}, "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "combined_layer_digest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+        }
+      }
+    },
+    "datasets": {
+      "type": "object",
+      "required": ["D1", "D2"],
+      "properties": {
+        "D1": {"type": "object", "required": ["role", "manifest_path", "manifest_sha256", "input_file", "input_file_sha256", "tokenizer", "token_count", "sequence_construction"]},
+        "D2": {"type": "object", "required": ["role", "manifest_path", "manifest_sha256", "sealed", "evaluated"]}
+      }
+    },
+    "evaluator": {
+      "type": "object",
+      "required": ["config", "metric_definitions", "kl_direction", "rms_rel_eps", "token_mask"],
+      "properties": {
+        "config": {"type": "object", "required": ["context", "windows", "tokens_per_window", "predicted_tokens", "layers", "capture_points"]},
+        "metric_definitions": {"type": "object"},
+        "kl_direction": {"const": "KL(Q8_ref || W4A16)"},
+        "rms_rel_eps": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "parity": {
+      "type": "object",
+      "required": ["instrumented_vs_uninstrumented"],
+      "properties": {
+        "instrumented_vs_uninstrumented": {
+          "type": "object",
+          "required": ["q8_ref", "w4a16_v3"],
+          "properties": {
+            "q8_ref": {"$ref": "#/definitions/parity_result"},
+            "w4a16_v3": {"$ref": "#/definitions/parity_result"}
+          }
+        }
+      }
+    },
+    "capture_manifest": {"type": "object", "required": ["variants", "raw_fixture"]},
+    "layer_metrics": {
+      "type": "object",
+      "required": ["hidden_state", "residual_stream"],
+      "properties": {
+        "hidden_state": {"type": "array", "minItems": 16, "maxItems": 16},
+        "residual_stream": {"type": "array", "minItems": 16, "maxItems": 16}
+      }
+    },
+    "projection_metrics": {
+      "type": "object",
+      "required": ["per_projection", "per_layer_point"],
+      "properties": {
+        "per_projection": {
+          "type": "object",
+          "required": ["qkv", "o", "gate", "up", "down"]
+        }
+      }
+    },
+    "final_logits": {
+      "type": "object",
+      "required": ["kl_direction", "rows", "windows", "kl_mean", "top1_agreement", "first_disagreement"],
+      "properties": {
+        "kl_direction": {"const": "KL(Q8_ref || W4A16)"},
+        "first_disagreement": {"type": "object", "required": ["per_sequence", "fraction_sequences_no_disagreement", "sequences_no_disagreement"]}
+      }
+    },
+    "token_frequency": {
+      "type": "object",
+      "required": ["source", "bucket_boundaries", "buckets"],
+      "properties": {"buckets": {"type": "object", "required": ["unseen", "rare", "mid", "common"]}}
+    },
+    "gpu_environment": {
+      "type": "object",
+      "required": ["gpu_identity", "driver_version", "runtime_versions", "gpu_time_s", "wall_time_s", "memory_use"],
+      "properties": {"gpu_identity": {"type": "string"}, "driver_version": {"type": "string"}, "runtime_versions": {"type": "object"}, "gpu_time_s": {"type": "number", "minimum": 0}, "wall_time_s": {"type": "number", "minimum": 0}, "memory_use": {"type": "object"}}
+    },
+    "observations": {"type": "array", "minItems": 1},
+    "interpretations": {"type": "array", "minItems": 1},
+    "unresolved_questions": {"type": "array", "minItems": 1},
+    "conclusion": {
+      "type": "object",
+      "required": ["decision_outcome", "rationale", "d2_status", "production_unchanged"],
+      "properties": {
+        "decision_outcome": {"enum": ["freeze_w4a16_research", "one_bounded_followup_experiment"]},
+        "d2_status": {"const": "sealed_unevaluated"}
+      }
+    },
+    "production_unchanged": {"type": "object", "required": ["kernels", "blobs", "selector", "format", "planner_defaults", "quantisation_parameters"]},
+    "provenance": {"type": "object", "required": ["script", "evaluator_commit", "git_commit"]}
+  },
+  "definitions": {
+    "parity_result": {
+      "type": "object",
+      "required": ["max_abs_diff", "bit_exact", "tolerance", "allclose", "passed"],
+      "properties": {"max_abs_diff": {"type": "number", "minimum": 0}, "bit_exact": {"type": "boolean"}, "tolerance": {"type": "number", "minimum": 0}, "allclose": {"type": "boolean"}, "passed": {"type": "boolean"}}
+    }
+  }
+}

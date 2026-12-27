@@ -488,7 +488,14 @@ class NativeModel:
 
     def forward(self, variant: str, ids_list: list[int], logits_dst: int,
                 save_layers: bool = False, capture_proj: bool = False,
-                input_hook=None) -> dict:
+                input_hook=None, capture_hook=None) -> dict:
+        """Run one forward pass.
+
+        capture_hook is diagnostic-only (default None): when provided it is
+        called as capture_hook(layer, point, device_ptr, shape, dtype_name)
+        at every capture point and must not modify device state.  When None no
+        extra work or synchronisation occurs on the normal inference path.
+        """
         T = len(ids_list)
         assert T <= self.max_t
         ids_np = np.asarray(ids_list, dtype=np.int32)
@@ -500,6 +507,8 @@ class NativeModel:
                       ctypes.c_uint64(T), ctypes.c_uint64(HIDDEN)])
         fused = (variant == "w4") and bool(self.awq_fused)
         for l in range(LAYERS):
+            if capture_hook is not None:
+                capture_hook(l, "layer_input", self.x, (T, HIDDEN), "float16")
             # attention norm + QKV (AWQ scale fused into norm output for w4 fused path)
             qkv_scale = self.w4_inv_scale[l]["qkv"] if fused else 0
             if qkv_scale:
@@ -517,6 +526,8 @@ class NativeModel:
             if input_hook is not None and variant == "q8":
                 input_hook(l, "qkv", self.h, T, Nqkv, HIDDEN)
             self.proj(variant, l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN, pre_scaled=qkv_pre)
+            if capture_hook is not None:
+                capture_hook(l, "qkv_output", self.qkv_f32, (T, Nqkv), "float32")
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "qkv", self.h, self.qkv_f32, T, Nqkv, HIDDEN))
             self.klaunch("eval_rope_pack_qk_kernel", T, 32,
@@ -555,10 +566,16 @@ class NativeModel:
             if input_hook is not None and variant == "q8":
                 input_hook(l, "o", self.attn_out, T, HIDDEN, HIDDEN)
             self.proj(variant, l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN, pre_scaled=o_pre)
+            if capture_hook is not None:
+                capture_hook(l, "o_output", self.o_f32, (T, HIDDEN), "float32")
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "o", self.attn_out, self.o_f32, T, HIDDEN, HIDDEN))
+            if capture_hook is not None:
+                capture_hook(l, "attn_residual_before_add", self.x, (T, HIDDEN), "float16")
             self.klaunch("eval_residual_add_kernel", min((T * HIDDEN + 255) // 256, 65535), 256,
                          [GP.ptr_arg(self.x), GP.ptr_arg(self.o_f32), ctypes.c_uint64(T * HIDDEN)])
+            if capture_hook is not None:
+                capture_hook(l, "attn_residual_after_add", self.x, (T, HIDDEN), "float16")
             # FFN norm + gate/up + SiLU (dual fused norm for gate/up, fused scale in SiLU for down)
             g_scale = self.w4_inv_scale[l]["gate"] if fused else 0
             u_scale = self.w4_inv_scale[l]["up"] if fused else 0
@@ -577,11 +594,15 @@ class NativeModel:
             if input_hook is not None and variant == "q8":
                 input_hook(l, "gate", self.h, T, FFN, HIDDEN)
             self.proj(variant, l, "gate", gate_in, self.gate_f32, T, FFN, HIDDEN, pre_scaled=gu_pre)
+            if capture_hook is not None:
+                capture_hook(l, "gate_output", self.gate_f32, (T, FFN), "float32")
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "gate", self.h, self.gate_f32, T, FFN, HIDDEN))
             if input_hook is not None and variant == "q8":
                 input_hook(l, "up", self.h, T, FFN, HIDDEN)
             self.proj(variant, l, "up", up_in, self.up_f32, T, FFN, HIDDEN, pre_scaled=gu_pre)
+            if capture_hook is not None:
+                capture_hook(l, "up_output", self.up_f32, (T, FFN), "float32")
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "up", self.h, self.up_f32, T, FFN, HIDDEN))
             d_scale = self.w4_inv_scale[l]["down"] if fused else 0
@@ -598,10 +619,17 @@ class NativeModel:
             if input_hook is not None and variant == "q8":
                 input_hook(l, "down", self.act, T, HIDDEN, FFN)
             self.proj(variant, l, "down", self.act, self.down_f32, T, HIDDEN, FFN, pre_scaled=down_pre)
+            if capture_hook is not None:
+                capture_hook(l, "down_output", self.down_f32, (T, HIDDEN), "float32")
             if capture_proj and variant == "q8":
                 proj_err.append(self.capture_error(l, "down", self.act, self.down_f32, T, HIDDEN, FFN))
+            if capture_hook is not None:
+                capture_hook(l, "ffn_residual_before_add", self.x, (T, HIDDEN), "float16")
             self.klaunch("eval_residual_add_kernel", min((T * HIDDEN + 255) // 256, 65535), 256,
                          [GP.ptr_arg(self.x), GP.ptr_arg(self.down_f32), ctypes.c_uint64(T * HIDDEN)])
+            if capture_hook is not None:
+                capture_hook(l, "ffn_residual_after_add", self.x, (T, HIDDEN), "float16")
+                capture_hook(l, "layer_output", self.x, (T, HIDDEN), "float16")
             if save_layers:
                 rc = int(lib.bloodplugs_sync()); assert rc == 0
                 saved.append(dread(self.x, (T, HIDDEN), np.float16).copy())

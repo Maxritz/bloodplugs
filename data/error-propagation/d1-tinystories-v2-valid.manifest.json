@@ -1,0 +1,60 @@
+{
+  "format": "bloodplugs.w4a16-error-corpus-manifest",
+  "schema_version": 1,
+  "created_utc": "2026-12-27T23:21:22Z",
+  "corpus_id": "D1",
+  "role": "diagnostic_corpus",
+  "status": "diagnostic_only_inspectable_during_diagnostic_phase",
+  "blind_confirmation": false,
+  "dataset_name": "TinyStories (TinyStoriesV2-GPT4)",
+  "version": "TinyStoriesV2-GPT4-valid.txt as distributed at pinned URL",
+  "source": "HuggingFace roneneldan/TinyStories",
+  "split": "valid",
+  "url": "https://huggingface.co/datasets/roneneldan/TinyStories/resolve/main/TinyStoriesV2-GPT4-valid.txt",
+  "license": "CDLA-Sharing-1.0 (dataset card license)",
+  "raw_text_file": "build/w4a16_error_inputs/tinystories_v2_valid.txt (downloaded cache; hash recorded below)",
+  "raw_text_sha256": "6874bae9a4c1a4e7edcf0e53b86c17817e9cf881fc75ff2368da457b80c0585d",
+  "raw_text_size": 22502601,
+  "derivation": "identity: raw UTF-8 text used directly",
+  "sample_selection": "first 16384 tokens of the BOS-tokenized file in file order; tokens 0..16383",
+  "tokenizer": "Llama-3.2 tokenizer via llama.cpp llama-tokenize 1.2.0-dev (build 13599, commit 06a0bf671); BOS included once",
+  "tokenizer_version_observed": "llama-tokenize version: 1.2.0-dev (build 13599, commit 06a0bf671), built with Clang 22.1.8 for Windows x86_64",
+  "total_tokens_in_source": 5523449,
+  "bos_added": true,
+  "token_count": 16384,
+  "context": 2048,
+  "windows": 8,
+  "window_scheme": "non-overlapping 2048-token windows; each window teacher-forces prediction of positions 1..2047 (rows 0..2046)",
+  "predicted_tokens": 16376,
+  "prior_use_check": {
+    "statement": "TinyStories and databricks-dolly-15k were not present in v1-v5 calibration/evaluation materials; repository files and provenance lists were checked.",
+    "prior_corpora_excluded": [
+      "WikiText-2 train/validation/test",
+      "WikiText-103 test",
+      "Penn Treebank train/validation/test",
+      "Gutenberg Pride and Prejudice (v4/v5)",
+      "Gutenberg Moby Dick + Sherlock Holmes (v4 training calibration)"
+    ],
+    "searched_paths": [
+      "data/",
+      "docs/",
+      "tests/",
+      "tools/"
+    ],
+    "prior_use_match": false
+  },
+  "inspection_note": "D1 may be inspected for layer attribution and hypothesis selection; after inspection it is not blind confirmation data.",
+  "input_file": "data/error-propagation/d1-tinystories-v2-valid.tokens.json",
+  "input_file_sha256": "14679611a8ce625121a50a0c07bc6998471ad431e6e6c35395fe9ed2c21f8ac4",
+  "slice_token_ids_sha256": "cd7e4b3d4851946b272faeaa73cd12f306a827cef2436d4b2635655ee26b944e",
+  "first_ids": [
+    128000,
+    84,
+    1541,
+    956,
+    617,
+    311,
+    387,
+    27207
+  ]
+}
