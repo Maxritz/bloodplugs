@@ -1,0 +1,525 @@
+# W4A16 Engineering Specification — Weight-only INT4 × FP16 Cooperative Matrix Path
+
+**Status:** Draft specification for implementation (Phase 4 of the SCMU roadmap)
+**Target:** AMD RX 6700 XT / Navi 22 (`gfx1031`), 80 SIMD32 @ 2424 MHz, 96 MiB Infinity Cache, 384 GB/s theoretical DRAM
+**Host stack:** Blood 0.0.25 cdylib, ROCm 10 `amdhip64_7.dll`, Windows
+**Related:** [`README.md`](../README.md), [`SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md), `kernels/gemm.hip`
+
+---
+
+## 1. Purpose and scope
+
+Add a **weight-only INT4, FP16-activation** mixed-precision matrix path:
+
+- **GEMM (prefill, M ≥ 64):** `C[M,N] = A_fp16[M,K] @ dequant(W_int4[N,K])^T`
+- **GEMV / multi-token decode (small M):** the same operation with M ∈ {1, 2, 4, 8, 16, 32}, where weights are streamed from HBM/Infinity Cache and reused across tokens.
+
+The INT4 `v_dot8_i32_i4` path is untouched: W4A16 is a separate FP16-accumulator engine built on `v_dot2_f32_f16`. The weight bytes are 0.5 B/weight (plus group metadata) instead of 2 B/weight for FP16, so the practical value is **4× smaller weight storage / traffic** and a realistic path for weight-only quantized LLMs, not beating the 99.3 TOPS INT4 peak.
+
+**In scope (v1):**
+
+- Signed and unsigned 4-bit weights, per-group scales and integer zero points (group size 32/64/128 along K).
+- Fused unpack + dequantisation **inside the kernel** (never materialise the whole FP16 weight tensor).
+- Fused FP16 activation load, `v_dot2_f32_f16` accumulation in FP32, FP32 output.
+- Dedicated prefill GEMM kernel and decode/multi-token GEMV kernel.
+- Exactness harness, round-robin benchmark, transformer-shaped benchmark suite, dispatch gate.
+
+**Out of scope (v1, reserved for later):**
+
+- Weight-only **per-channel** scales (group size K); only per-group is needed first.
+- FP8/INT8 activations (W4A8) or INT4 activations (W4A4) — separate paths, separate format flag.
+- Fused bias / activation / SiLU (kept as a follow-up once the base kernel passes).
+- Fused attention kernel; transformer benchmarks call the existing attention path for now.
+- GDS/GWS coordination (unavailable on this Windows ROCm stack — see README).
+- Unpacking weights to FP16 in global memory before GEMM.
+
+**Success definition:** a repeatable, exactness-gated W4A16 GEMM and decode path that reduces weight traffic ~4× relative to FP16 GEMM, reaches the acceptance targets in §9 on transformer shapes, and does not disturb the frozen `gemm_nt_i4_c8_kernel` production path.
+
+---
+
+## 2. Data format specification
+
+### 2.1 Notation
+
+- `M` output rows (tokens), `N` output columns, `K` reduction dimension.
+- `G` quantisation group size along K; `G ∈ {32, 64, 128}`; fast path requires `K % 32 == 0` and `K % G == 0` (so `N_groups = K / G`).
+- `u[n,k] ∈ [0,15]` unsigned 4-bit code stored in packed weight storage.
+
+### 2.2 Supported quantisation modes
+
+All modes are unified at the kernel by treating every nibble as an **offset-binary unsigned code** and using a per-group integer zero point `z ∈ [0,15]`:
+
+```
+w_f16[n,k] = rn_f16( s[n, k/G] * (u_ob[n,k] - z[n, k/G]) )
+```
+
+where `rn_f16` is round-to-nearest-even to IEEE binary16, `s` is a finite FP16 scale, and `u - z` is an exact integer in [-15, 15] (exactly representable in FP16).
+
+| Mode flag | Caller weight interpretation | Conversion in kernel | Zero-point mapping |
+|---|---|---|---|
+| `BP_W4_UNSIGNED` | unsigned nibble `u ∈ [0,15]` | none | `z = zero[n,g]` |
+| `BP_W4_SYMMETRIC` | offset-binary nibble with fixed zero point 8 (or signed `q = u - 8`) | none | `z = 8` (stored zero ignored / optional) |
+| `BP_W4_SIGNED_TC` | two's-complement signed nibble `q ∈ [-8,7]` | XOR packed dword with `0x88888888` → `u_ob = q + 8` | `z = zero_signed[n,g] + 8` (symmetric signed uses `z = 8`) |
+
+The host packer may instead pre-convert signed two's-complement nibbles to offset-binary once at load time; both are numerically identical. The kernel flag chooses whether the per-dword XOR is required.
+
+**Precision of scales and zeros:**
+- `s`: IEEE FP16 (canonical). `s > 0` finite; zero scale is allowed and yields zero weights.
+- `z`: integer-valued in `[0,15]`, stored per group as FP16 in the canonical layout (simpler) or as `uint8`/`uint4` in an optimized packed metadata layout (optional later). The kernel always uses the exact integer value.
+- No FP32 scales in v1 (a future `BP_W4_SCALE_F32` flag can be added; it would need a different dequant instruction sequence).
+
+### 2.3 Canonical packed weight layout (`BP_W4_PAIR_INTERLEAVED`)
+
+The kernel unpack instruction sequence (`LOP3` + `v_pk_add_f16` + `v_pk_mul_f16`) extracts adjacent K-pairs with one op per pair. To make that possible without extra shuffles, **the packed weight layout is pair-interleaved at 8-K granularity**, not natural nibble order.
+
+For each row `n`, the packed row has `K/2` bytes (`KB = K/2`, 16-byte aligned when `K % 32 == 0`). Each 32-bit dword holds 8 consecutive K elements `k0..k7` in this nibble order (low-to-high bit positions 0, 4, 8, 12, 16, 20, 24, 28):
+
+```
+bits  0.. 3 = u[k0]     bits 16..19 = u[k1]
+bits  4.. 7 = u[k2]     bits 20..23 = u[k3]
+bits  8..11 = u[k4]     bits 24..27 = u[k5]
+bits 12..15 = u[k6]     bits 28..31 = u[k7]
+```
+
+Equivalently, the dword bytes are:
+
+```
+byte0 = u[k0] | (u[k2] << 4)
+byte1 = u[k4] | (u[k6] << 4)
+byte2 = u[k1] | (u[k3] << 4)
+byte3 = u[k5] | (u[k7] << 4)
+```
+
+Why: for pair `p ∈ {0,1,2,3}`, after shifting the dword right by `4p`, mask `0x000F000F` selects `(u[k_{2p}], u[k_{2p+1}])` into the low/high 16-bit halves; OR-ing `0x64006400` builds the two FP16 values `1024 + u` in one `v_lop3_b32`. The result is a packed FP16 K-pair ready for `v_pk_add_f16`, `v_pk_mul_f16`, and `v_dot2_f32_f16` in the correct K order.
+
+A natural-order row-major packer (low nibble = even k) is **not** directly kernel-compatible; the loader/packer must emit this layout once when weights are loaded. The transform is a fixed byte/nibble permutation within each 8-K block and costs negligible time vs inference; the reference packer and unpacker live in `tests/w4a16_ref.py`.
+
+### 2.4 Activation and output layouts
+
+| Tensor | Layout | Alignment | Notes |
+|---|---|---|---|
+| `A` (activations) | row-major `[M, K]`, FP16 | 16-byte aligned rows, `K % 32 == 0` | Same as existing f16 GEMM A |
+| `W` packed | row-major `[N, K/2]` bytes, pair-interleaved | 16-byte aligned rows | 0.5 B/weight |
+| `scales` | row-major `[N, K/G]` FP16 | 4-byte aligned | one scale per group |
+| `zeros` | row-major `[N, K/G]` FP16 (int-valued) | 4-byte aligned | omitted for `BP_W4_SYMMETRIC` (z fixed 8) |
+| `C` | row-major `[M, N]` FP32 (v1) | 4-byte aligned | FP16 output via a later flag; not v1 |
+
+### 2.5 Weight storage overhead
+
+| Group size G | Weights only | + FP16 scale (symmetric) | + FP16 scale & zero (asymmetric) | + scale & uint8 zero |
+|---|---:|---:|---:|---:|
+| 32 | 4.00 bpw | 4.50 bpw | 5.00 bpw | 4.75 bpw |
+| 64 | 4.00 bpw | 4.25 bpw | 4.50 bpw | 4.375 bpw |
+| 128 | 4.00 bpw | 4.125 bpw | 4.25 bpw | 4.1875 bpw |
+
+Reference: full FP16 weights are 16 bpw. Even G=32 asymmetric is 5.0 bpw, a **3.2×** weight-size reduction vs FP16. Default recommendation: **G=32** matches `BK=32` (one group per K stage per N row, no cross-stage scale logic); G=64/128 reduce metadata traffic for large-M GEMM where accuracy allows.
+
+### 2.6 Kernel-friendly scale staging
+
+For the GEMM kernel (`BK = 32`, `G = 32`):
+
+- One N row's 32 weights in a K stage belong to exactly one group.
+- Each N-row group has one FP16 scale and one reference offset `-(1024 + z)` FP16, both splatted to the high and low halves for packed ops.
+- Scales/zeros are staged in a tiny double-buffered LDS region (`sS[2][64]`, `sO[2][64]`, 256 B/stage) next to `sA`/`sB`, or loaded into per-thread VGPRs before the stage loop. For G=64/128 a stage spans 2/4 K stages; the group parameters are reloaded only on group boundaries (loop logic must keep the same group across stages).
+- Recommended: start with G=32 direct mapping, then add G=64/128 as a compile-time/runtime switch only if benchmarked beneficial.
+
+---
+
+## 3. Numerics and correctness requirements
+
+### 3.1 Reference semantics
+
+For validation, define two references:
+
+1. **Dequantised-FP16 reference (kernel-exactness reference):**
+   ```
+   W16[n,k] = rn_f16( s[n,k/G] * (u_ob[n,k] - z[n,k/G]) )
+   R16 = float64(A_fp16) @ float64(W16)^T
+   ```
+   The kernel must reproduce `R16` within FP32 accumulation order tolerance.
+2. **FP32-dequant reference (end-to-end accuracy):**
+   ```
+   W32[n,k] = float32(s) * float32(u_ob - z)      // no intermediate FP16 weight rounding
+   R32 = float64(A_fp16) @ float64(W32)^T
+   ```
+   Used to quantify W4A16 accuracy vs unquantised dequant math.
+
+### 3.2 Accumulation and rounding
+
+- Dot product: `v_dot2_f32_f16` — each instruction computes `a0*w0 + a1*w1 + acc` in FP32 (`D.f32 = S0.f16[0]*S1.f16[0] + S0.f16[1]*S1.f16[1] + S2.f32`), accumulating across all K-pairs in FP32.
+- Dequantisation is **fused into the B staging path**:
+  1. Extract `1024 + u` as FP16 (exact) and subtract `1024 + z` with `v_pk_add_f16` → exact integer `(u - z)` in FP16 (exact in [-15,15]).
+  2. Multiply by scale with `v_pk_mul_f16` → `rn_f16(s * (u - z))`.
+- FP16 dequantisation (not FP32) is the canonical semantics for v1 because it maps directly to packed FP16 ops and matches typical weight-only inference kernels. The alternative `v_pk_fma_f16` bias formulation (`(1024+u)*s - (1024+z)*s`) is **rejected for the primary path** because FP16 cancellation of the 1024·s term causes ~1e-2 relative weight errors for small weights; only the subtract-then-multiply sequence is canonical.
+- Accumulation order differs from NumPy/FP64 order; accept only within the tolerances below. No deterministic guarantee across different tile configurations; repeated runs with the same config must be **bitwise deterministic** (no atomics, fixed grid/swizzle).
+
+### 3.3 Required accuracy tests and tolerances
+
+Test distributions: random normal activations (`std=1`), weights generated from N(0,1), quantised with realistic scales (group max / 7, clipped to FP16 normal range), plus edge cases (all zeros, alternating ±max, scale powers of two, zero point 0 and 15, K tails). `K` up to 16384, `M,N` ragged (e.g. 65×33×512, 130×257×1024).
+
+For every element `(i,j)`:
+
+| Check | Requirement |
+|---|---|
+| Kernel vs FP64 `R16` | `|C - R16| <= max(atol, 5e-5 * max_abs_R16)` where `atol = 1e-5 * (1 + max_abs_R16)`; plus RMS relative error ≤ `2e-4` |
+| Kernel vs FP64 `R32` | RMS relative error ≤ `1e-3`; cosine similarity ≥ `0.9999`; no element with `|C - R32| > 5e-3 * max_abs_R32` unless near-zero cancellation (report max/RMS separately) |
+| Exactness spot checks | When `s` is a power of two and `u-z` integers, `W16` is exact; kernel vs `R16` passes the tight bound |
+| Determinism | Two consecutive runs on the same shape/config produce bit-identical `C` (memcmp) |
+| Special values | Finite inputs ⇒ finite outputs; zero scale ⇒ zero contribution; no NaN/Inf in test ranges; document overflow behavior (IEEE FP32 accumulation) |
+| Ragged shapes | M and N not multiples of tile size, K multiples of 32; bounds-safe (no OOB reads/writes, no NaN from uninitialised lanes) |
+| Alignment/validation | Unsupported `K % 32 != 0`, `K % G != 0`, null pointers, wrong lengths, misaligned A/W rows return a negative error (see §7) |
+
+FP16 denormal/FTZ behaviour must be measured and documented; tests use normal-range scales/weights. If a future variant dequantises in FP32 or uses FP32 scales, it must be a new format flag with its own reference; it may not silently change `rn_f16` semantics.
+
+### 3.4 Error classification / failure handling
+
+- Host validation (arg sizes, alignment, group size, flags) returns `-1`/`-2` (see existing error codes); no kernel launch.
+- Kernel must never read outside `A`, `W`, `scales`, `zeros`, or write outside `C` (ragged bounds checked exactly like production f16 kernel).
+- All kernels are pure global-memory reads/writes; **no GDS/GWS**, no cross-workgroup synchronisation, no atomics in v1.
+
+---
+
+## 4. RDNA2 instruction mapping
+
+### 4.1 Arithmetic ceiling
+
+RDNA2 has one issue slot per SIMD32, no dual issue, no VOPD (RDNA3 only); DPP is not available on VOP3P dot instructions. FP16 dot2 peak:
+
+```
+80 SIMD32 × 32 lanes × 2 MACs/lane × 2 ops/MAC × 2.424 GHz = 24.82 TFLOPS
+```
+
+W4A16 cannot exceed the dot2 peak regardless of how cheap the weight fetch becomes. A realistic target is **55–70% of peak** on prefill after dequantisation/issue-slot overhead (13.6–17.4 TFLOPS); the existing f16 GEMM reaches ~14.5–14.7 TFLOPS (59%) with 180 instructions per 128 dots.
+
+### 4.2 Dequantisation micro-sequence (per packed dword, 8 weights/lane)
+
+Input: `x` = one packed pair-interleaved dword (optional `x ^= 0x88888888` for `BP_W4_SIGNED_TC`), group scale `s` and offset `off = -(1024 + z)` splatted into both FP16 halves (or packed via `v_perm_b32` / loaded duplicated).
+
+| Step | Instruction | Count per dword | Result |
+|---|---|---:|---|
+| 0 | `v_xor_b32 x, x, 0x88888888` (signed TC only) | 0 or 1 | offset-binary nibbles |
+| 1 | shifts `t_p = x >> (4p)`, p=1..3 (`v_lshrrev_b32`) | 3 | align pairs p=1..3; p=0 uses `x` |
+| 2 | `v_lop3_b32 t_p, 0x000F000F, 0x64006400` for p=0..3 | 4 | packed `(fp16(1024+u_even), fp16(1024+u_odd))` |
+| 3 | `v_pk_add_f16 t_p, off` for p=0..3 | 4 | exact packed FP16 `(u_even - z, u_odd - z)` |
+| 4 | `v_pk_mul_f16 t_p, scale_splat` for p=0..3 | 4 | dequantised packed FP16 K-pair |
+
+Total: **15 VALU instructions per 8 weights/lane** (16 with signed-TC XOR). One wave instruction processes 32 lanes × 2 FP16 values; 256 weights per 15 wave instructions (0.0586 instructions/weight at wave level; 1.9 instructions/weight/lane).
+
+Instruction alternatives considered/rejected:
+- `v_cvt_f16_i16` per element: 1 weight per lane-instruction for conversion plus extract/shift, ~2–3× more instructions than the packed sequence.
+- `v_pk_fma_f16` on `(1024+u)` directly with `bias = -z*s`: cancellation loses precision in FP16 (see §3.2).
+- `v_dot2` on raw int4/packed nibbles: no such RDNA2 instruction; only `v_dot8_i32_i4` exists for INT4×INT4 integer math.
+
+### 4.3 Prefill GEMM kernel mapping (baseline: `gemm_nt_w4a16_kernel`)
+
+Start from the production f16 kernel geometry so correctness and resource behavior are inherited:
+
+| Parameter | Value | Rationale |
+|---|---|---|
+| Output tile | 64 × 64, 128 threads = 4 waves | Same as `gemm_nt_f16_kernel`; lane tile 4 rows × 8 cols = 32 FP32 accumulators; waves 2×2 of 32×32 |
+| K stage (BK) | 32 elements = 16 k-pairs (`kp`) | Matches existing `F16_KP=16`; one group at G=32 |
+| A stage | FP16 `[64, 32]` = 4,096 B | `global_load_dwordx4` (2 per thread per stage, 8 dwords/thread) |
+| B stage (packed) | INT4 `[64, 16 B]` = 1,024 B | 8 B/thread (`uint2`, 2 dwords = 16 weights) loaded by all 128 threads |
+| B stage (dequantised) | FP16 `[64, 32]` in LDS = 4,096 B | 16 weights/thread expanded to 8 packed FP16 dwords |
+| Metadata | scales+offsets per row/group: 64 × 2 FP16 × 2 buffers ≈ 512 B | LDS staged or register-preloaded |
+| LDS layout | `sA[2][16][68]`, `sB[2][16][68]` dwords (stride 68) + metadata | 17,408 B + ≤512 B = ~17,920 B → 7 blocks/WGP = 7 waves/SIMD |
+| Pipeline | Prologue load/dequant stage 0 → barrier; loop: issue A load + B packed load for stage ks+1, compute stage ks (`16 kp × 32 fdot2` per lane), dequant B(ks+1) into VGPRs, store LDS alternate, 1 barrier; epilogue compute last stage | Same 1-barrier double-buffer as f16; global B load overlaps compute |
+| VGPR target | ≤ 128 (hard stop > 144) | Preserve 7 waves/SIMD; f16 baseline is 117 VGPR; B dequant adds ~4–8 staging regs |
+| LDS banks | Stride 68/68; verify no staging store conflicts in `build/*.s` | Proven for f16; must re-verify dequant store pattern (B writes 16 dwords/row across kp, same pattern as f16) |
+| Epilogue | Vectorised FP32 stores (`float4` where N and alignment allow), guarded for ragged M/N | Reuse c8's 16-byte vector epilogue pattern |
+
+**Thread work balance per K stage (per thread):**
+
+- A load: 8 dwords (2 `uint4`) = 32 B; no conversion.
+- B load: 2 packed dwords (8 B) from one N row (16 weights = half of a G=32 group); load row scale + offset (2 shared per row, L1/IC cached or LDS-staged).
+- Dequant: 2 dwords × 15–16 instr = 30–32 VALU instructions; write 8 packed FP16 dwords to `sB[kp][row]`.
+- Compute: 16 kp × (1 `uint4` A read + 2 `uint4` B reads + 32 `v_dot2_f32_f16`) = 512 dot instructions per wave per stage; 4 waves = 2,048 dot issue slots per block-stage.
+- Dequant issue slots across 4 waves: ~4 × 32 = 128 → **≈6.25%** of dot issue slots at G=32; plus ~32 LDS store slots and ~10 global load slots, ~10–15 wait/loop/barrier slots.
+- Expected steady-state loss vs f16: ~7–10% issue slots; initial target is ≥ 85% of frozen f16 GEMM throughput on the same shape, with a stretch goal of closing the gap through scheduling and c8-style epilogue/unroll improvements.
+
+**Predicted resource/performance envelope (baseline 64×64):**
+
+| Quantity | Estimate / requirement |
+|---|---|
+| VGPR | 121–133 target (hard cap 144; if >144 occupancy drops from 7 to 6 waves/SIMD) |
+| LDS | ~17,920 B (7 blocks/WGP) |
+| Static dequant overhead | ~6–10% of issue slots |
+| Prefill target | ≥ 12.0 TFLOPS on 4096³ (48% of dot2 peak) initial; stretch 15–16 TFLOPS with c8-style scheduling |
+| Comparison gate | ≥ 0.85× frozen `gemm_nt_f16_kernel` on identical shapes (same run) with weight traffic 3.2–4× lower |
+
+### 4.4 Decode / multi-token GEMV kernel mapping (`gemv_nt_w4a16_kernel`)
+
+For M ∈ {1,2,4,8,16,32}, do not use the 64×64 GEMM tile (it reads 64× more weights than needed and wastes rows). Use a wave-per-row GEMV family derived from the existing `gemv_nt_{f16,i8,i4}_kernel`:
+
+- **One wave (32 lanes) owns one or more N rows**; each lane loads 16 B = 32 INT4 weights = one G=32 group (`uint4`; 512 B per wave load = 1,024 weights across the wave). Per lane: 4 packed dwords → 4 × 15–16 = 60–64 dequant instructions; produces 16 packed FP16 K-pair dwords (32 weights).
+- **Activations:** X for MT tokens staged in dynamic LDS (MT × K chunk FP16), or kept in registers; each lane reads its K-pair of X for all MT tokens.
+- **Dot products:** for each token t in 0..MT-1, 16 `v_dot2_f32_f16` per lane over the 32 weights (or 32 MACs × MT tokens = 16·MT dot instructions per lane vs 60–64 dequant instructions). Accumulate FP32 per token per row; reduce across the 32 lanes with `__shfl_xor` (5 steps) or LDS/DPP-free shuffle; write MT outputs per row.
+- **MT batching:** `MT ∈ {1,2,4,8,16,32}` as a template/runtime switch. Weights are fetched and dequantised once per MT tokens; dot work scales with MT while dequant and weight traffic stay constant. At MT=1 the kernel is memory/dequant-issue bound; at MT=8/16 dot instructions begin to dominate. Choose the GEMV→GEMM crossover empirically (expected M=16–32).
+- **Memory-level parallelism:** multiple independent row chunks per wave/loop unrolled prefetch (2–4 uint4 in flight), N-row traversal contiguous for Infinity Cache/DRAM coalescing, weights streamed once per call; avoid occupancy loss (existing GEMV uses ~54 VGPR).
+- **K tails:** fast path requires `K % 32 == 0`; scalar/guarded tail for final partial 32-element chunk (mask A/B elements beyond K) may be added after the aligned path passes; v1 host rejects `K % 32 != 0` (documented error).
+- **Output:** FP32 `[M,N]` row-major. For MT=1, measured metric is packed-weight effective bandwidth `bytes_weight_packed / time` and equivalent FP16 GB/s; for MT>1 also report tokens/s and useful TFLOPS.
+
+**Expected bottleneck analysis (M=1, N=K=5120, 12.5 MiB packed + 0.39 MiB metadata @ G=32 symmetric):**
+
+- Weight bytes: ~12.9 MiB. At 384 GB/s → ~35 µs floor; at current i4 GEMV level (238 GB/s packed) → ~57 µs.
+- Total VALU instructions per wave-row: for 5120 K, 160 groups × (64 dequant + 16 dot) = 12,800 instructions per row? (Per lane instruction counts above are wave instructions; total wave work is 160 loads of 32 weights → 160 × (64 dequant + 16·MT dot)). At MT=1, dequant:dot = 4:1; at MT=8, 1:2. This is why multi-token matters.
+- Initial target: **M=1 5120² ≤ 70 µs** (≥ 190 GB/s packed weight bandwidth; ≥ 4.5× lower time than a 50 MiB FP16 GEMV at 461 GB/s is not required; compare against same-run f16 GEMV and i4 GEMV); stretch ≤ 45 µs (≥ 290 GB/s packed). Multi-token targets: see §9.
+
+### 4.5 Occupancy and compile flags
+
+- Compile with the production flag set: `--offload-arch=gfx1031 --cuda-device-only -O3 -mllvm -amdgpu-skip-cache-invalidations`; use the SSA machine scheduler (`-mllvm -amdgpu-use-ssa-machine-scheduler`) for experiments that exceed VGPR budget, as with v5–v7.
+- Inspect `build/*.s` before GPU runs: record VGPR (16-reg granule allocation), LDS, spills, static dot/dequant instruction counts, LDS bank conflict pattern; reject any variant with spills or >144 VGPR without a measured occupancy win.
+- Keep W4A16 kernels in a separate file `kernels/w4a16.hip` and a separate isolated build target `tools/build_w4a16.ps1`; do not embed into `src/kernel_blob.blood` until acceptance gates in §9 pass.
+
+---
+
+## 5. Kernel architecture and pipeline
+
+### 5.1 GEMM pipeline (prefill, 64×64 tile)
+
+```mermaid
+flowchart LR
+    P["prologue: load A0 fp16 -> VGPRs; load W0 packed -> dequant -> sB buf0; stage scales; barrier"]
+    L["issue A(ks+1) global_load_dwordx4 + W(ks+1) packed uint2 loads"]
+    C["compute stage ks: 16 kp x (A b128 + 2x B b128 + 32 v_dot2_f32_f16)"]
+    D["dequant W(ks+1): LOP3 -> pk_add -> pk_mul -> packed FP16 K-pairs"]
+    S["store sA/sB alternate buffer + metadata; s_barrier"]
+    N{"ks+1 < K/32?"}
+    E["epilogue: compute last stage; vectorised FP32 stores with M/N guards"]
+    P --> L --> C --> D --> S --> N
+    N -->|yes| L
+    N -->|no| E
+```
+
+Key properties:
+- **Double-buffered LDS** (`sA[2]`, `sB[2]`), one `s_barrier` per K stage; global load of stage ks+1 overlaps compute of stage ks; dequant of W(ks+1) happens after the dot loop in VGPRs before the LDS store.
+- **Swizzle:** reuse existing `group_m` tile rasterisation (`group_m=4` default, clamped to M tiles) for Infinity Cache locality; W4A16 weight working set is 4× smaller than FP16, so Infinity Cache hits improve further.
+- **Ragged handling:** exact production bounds guards in loads (clamp row to M-1/N-1 and zero-fill OOB lanes as the f16 kernel does) and guarded epilogue; no dummy reads that could fault.
+- **Host grid:** `grid.x = ceil(N/64)`, `grid.y = ceil(M/64)` (same as f16); swizzle computed in kernel from `group_m`.
+- **Vector output:** FP32 epilogue can store 4 floats (`float4`) when `N % 4 == 0` and aligned, else scalar guards; mirrors c8 epilogue.
+
+### 5.2 GEMV / multi-token pipeline
+
+```mermaid
+flowchart LR
+    X["stage X activations for MT tokens into dynamic LDS (K chunk)"]
+    WL["each lane loads 16B packed W = 32 int4 weights (uint4)"]
+    DQ["dequant 4 dwords: 4x15-16 instr -> 16 packed FP16 K-pairs"]
+    DOT["for t in 0..MT-1: 16x v_dot2_f32_f16(acc_t, X_t_pair, W_pair)"]
+    RED["shuffle reduction across 32 lanes; store MT FP32 outputs"]
+    X --> WL --> DQ --> DOT --> RED
+```
+
+- Grid: `grid.x = ceil(N / rows_per_wave_group)` (one wave per N row or per few rows; rows_per_wave chosen by template to balance wave count vs reduction), `blockDim.x = 128` or 256 (4–8 waves) depending on occupancy; x dimension for M tokens is handled inside the kernel per `MT` (not via grid.y) so weights are reused across tokens.
+- Pipeline: prefetch next weight `uint4` into registers while dequantising/computing current; X loads via LDS broadcast; reduction via `__shfl_xor` with minimal sync.
+- For MT=16/32, evaluate whether a small-tile W4A16 GEMM (e.g. M=32 padded) is faster than GEMV; dispatch threshold is measured, not assumed.
+
+### 5.3 Proposed source and test layout
+
+| File | Purpose |
+|---|---|
+| `kernels/w4a16.hip` | `gemm_nt_w4a16_kernel` (64×64 baseline, template/flag variants), `gemv_nt_w4a16_kernel` (MT templates), isolated from production blob |
+| `tools/build_w4a16.ps1` | Compile `kernels/w4a16.hip` → `build/w4a16_gfx1031.hsaco` + `.s`, resource report (VGPR/LDS/spills/static instruction stats) |
+| `tests/w4a16_ref.py` | Reference packer (natural/signed → canonical pair-interleaved), dequant reference (FP16 and FP32), FP64 matmul reference, error tolerances |
+| `tests/w4a16_probe.py` | Exactness + round-robin benchmark: GEMM prefill shapes, ragged cases, determinism, error checks; stores raw output in `docs/w4a16-probe-output.txt` |
+| `tests/w4a16_gemv_probe.py` | GEMV/multi-token exactness + MT sweep M=1..32; effective packed GB/s and tokens/s; `docs/w4a16-gemv-probe-output.txt` |
+| `tests/w4a16_transformer_bench.py` | Layer-level shapes: QKV/O/gate/up/down projections at decode/prefill M; end-to-end tokens/s; `docs/w4a16-transformer-bench-output.txt` |
+| `src/lib.blood` (+ `src/hip_bridge.c`) | Later integration only: C ABI entries, dispatch gating, kernel IDs; not touched until gates pass |
+
+---
+
+## 6. Proposed C ABI (integration phase, after kernel gates pass)
+
+Names follow existing `bloodplugs_*` conventions. Exact signatures to be finalised in integration; semantic contract is fixed here.
+
+```c
+/* Flags */
+#define BP_W4_UNSIGNED   0u   /* u in [0,15], w = s*(u - z) */
+#define BP_W4_SYMMETRIC  1u   /* fixed z = 8 (zero pointer optional) */
+#define BP_W4_SIGNED_TC  2u   /* signed two's-complement nibbles q in [-8,7] */
+
+/* Host-buffer API: copies in -> launch -> sync -> copy out */
+int32_t bloodplugs_gemm_w4a16(
+    const blood_f16 *a, size_t a_len,              /* [M,K] fp16 */
+    const uint8_t   *w, size_t w_len,              /* [N,K/2] canonical pair-interleaved */
+    const blood_f16 *scales, size_t scales_len,    /* [N,K/G] fp16 */
+    const blood_f16 *zeros, size_t zeros_len,      /* [N,K/G] fp16 int-valued; NULL for SYMMETRIC */
+    float *c, size_t c_len,                        /* [M,N] fp32 */
+    uint64_t m, uint64_t n, uint64_t k,
+    uint32_t group_size, uint32_t flags);
+
+int32_t bloodplugs_gemm_w4a16_ex(/* same + uint64_t group_m */);
+
+/* Device-resident API */
+int32_t bloodplugs_dev_gemm_w4a16(
+    uint64_t a, uint64_t w, uint64_t scales, uint64_t zeros, uint64_t c,
+    uint64_t m, uint64_t n, uint64_t k,
+    uint32_t group_size, uint32_t flags);
+int32_t bloodplugs_dev_gemm_w4a16_ex(/* same + uint64_t group_m */);
+```
+
+Validation:
+- `flags` must be one of the three; `group_size ∈ {32,64,128}`; `k % 32 == 0` and `k % group_size == 0`; `k >= 32`.
+- Byte lengths must equal exact required sizes (`a_len = m*k*2`, `w_len = n*k/2`, `scales_len = n*k/G*2`, `zeros_len = n*k/G*2` unless symmetric).
+- Alignment: `a`, `w` rows 16-byte aligned (i.e., `k*2 % 16 == 0` and `(k/2) % 16 == 0` both follow from `k % 32 == 0`), `scales`/`zeros` 4-byte aligned, `c` 4-byte aligned.
+- `bloodplugs_matrix_unit_*` later gains mode values `4=W4A16_GS32`, `5=W4A16_GS64`, `6=W4A16_GS128` (flags stored in `u.flags`); do not change existing modes.
+- Dispatch gating (after benchmarks): GEMM for M ≥ threshold (expected 32–64); GEMV otherwise; `bloodplugs_set_gemv_max` applies; default falls back to f16 only if explicitly requested or on unsupported formats/alignment.
+
+---
+
+## 7. Benchmark shapes and harness
+
+### 7.1 Mandatory benchmark shape matrix
+
+All timings use HIP events, device-resident buffers, warmup + 5 repeats × 15 launches, median of repeat minima **and** report full range/variance; exactness gate runs before timing and fails the script on mismatch. Comparable to `tests/i4_canonical_bench.py`. Also report a **sustained** throughput run (long loop, e.g. 200 ms continuous, mean over repeated windows) separately from best-case minima.
+
+**A. Square/rectangular GEMM prefill (W4A16 GEMM kernel):**
+
+| Shape | Purpose |
+|---|---|
+| 1024³, 2048³, 3072³, 4096³ | Direct comparison with f16 and c8 tables |
+| 128×4096×4096 | Small-M prefill |
+| 512×4096×4096 | Medium prefill |
+| 2048×4096×4096 | Large prefill |
+| 128×11008×4096 | LLM up/gate projection for M=128 |
+| 512×11008×4096 | LLM up/gate projection for M=512 |
+| 2048×11008×4096 | LLM up/gate projection for M=2048 |
+| 128×4096×11008 | LLM down projection |
+| 512×4096×11008 | LLM down projection |
+| 2048×4096×11008 | LLM down projection |
+
+**B. Multi-token decode (W4A16 GEMV vs GEMM crossover):**
+
+N,K ∈ {(4096,4096), (11008,4096), (4096,11008), (5120,5120)}; M ∈ {1, 2, 4, 8, 16, 32}.
+
+**C. Transformer layer benchmark (Phase 5, using W4A16 for weights):**
+
+| Layer / test | Shape (per token batch) | Measures |
+|---|---|---|
+| QKV projection | M × (3·H) × H, e.g. H=4096 → N=12288, K=4096 | Prefill/decode GEMM/GEMV |
+| Output projection | M × H × H (4096×4096) | GEMM/GEMV |
+| Gate/up projection | 2 × (M × 11008 × 4096) | Large MLP GEMM + weight bandwidth |
+| Down projection | M × 4096 × 11008 | Large K GEMM |
+| Single-token decode | M=1 | tokens/s, weight GB/s |
+| Multi-token decode | M=2,4,8,16,32 | tokens/s, weight reuse |
+| Prefill | M=128, 512, 2048 | TFLOPS, prefill tokens/s |
+| Attention (reference path) | standard causal attention | layer latency accounting only |
+| Full layer | QKV + attention + O + MLP + norms/SiLU | end-to-end layer latency, kernel launch overhead, achieved memory bandwidth |
+
+Report: kernel time (HIP events), wall time per call, tokens/s, prepacked weight GB/s, TFLOPS, launch count/overhead, and exactness status. Use realistic weight distributions: per-group quantisation of finite N(0,1)/uniform weights with group max scaling, plus real checkpoint tensors when available (dequantised reference; no model download required for the synthetic layer benchmark).
+
+### 7.2 Reference baselines to measure in the same run
+
+1. `gemm_nt_f16_kernel` with pre-dequantised FP16 weights (same A/C, 4× weight bytes) — direct throughput and traffic baseline.
+2. Existing `gemv_nt_f16_kernel` and `gemv_nt_i4_kernel` for decode.
+3. `torch`/rocBLAS fp16 GEMM where available (same machine, note session variance).
+4. Optional host-side dequant + f16 GEMM total time (two kernels + intermediate FP16 buffer) to quantify the value of fused dequantisation.
+
+---
+
+## 8. Implementation phases
+
+### Phase 0 — Format, packer, references (no GPU kernels)
+
+- Implement `tests/w4a16_ref.py`: canonical pair-interleaved pack/unpack, all three modes, G=32/64/128, FP16 and FP32 dequant references, FP64 matmul, tolerance checks, synthetic quantised weight generator.
+- Add unit tests for packer roundtrip (`pack(unpack(x)) == x`), nibble-order tests with hand-computed vectors, edge zero points 0/8/15, signed TC boundary values -8/-1/0/7.
+- Gate: packer/reference tests pass on CPU.
+
+### Phase 1 — Baseline W4A16 GEMM kernel
+
+- `kernels/w4a16.hip`: 64×64, BK=32, 4 waves, double-buffered LDS stride 68, G=32 unsigned + symmetric; later G=64/128 and signed TC flag.
+- `tools/build_w4a16.ps1` with resource/instruction census.
+- Exactness on all shapes incl. ragged; VGPR ≤144, 0 spills, LDS ~17,920 B, occupancy 7 waves/SIMD.
+- Gate: all correctness tests pass; benchmark baseline measured; target ≥12.0 TFLOPS on 4096³ and ≥0.85× f16 on same shapes; if below, analyze static issue mix and archive result before iterating.
+
+### Phase 2 — Instruction schedule and tile optimization (only after Phase 1 gate)
+
+- Measure issue-slot breakdown of the W4A16 hot loop from `build/*.s` (dot vs dequant vs LDS vs waits vs loop/barrier); optimize in this order:
+  1. Hoist scale/offset splats, masks and constants into SGPR/registers; remove redundant shifts/loads.
+  2. c8-style staging improvements: unguarded full-tile A loads, outer stage unroll ×2, full-KP unroll 4, vector epilogue; verify VGPR/occupancy.
+  3. Optional 128×64 or 8×8-lane variants (64 accumulators) only if VGPR ≤ budget and measured win across 1024³–4096³ and transformer shapes; otherwise reject like v4.
+- Gate: repeatable ≥3% improvement over Phase 1 with exactness unchanged; target 15–16 TFLOPS stretch on large prefill; never regress f16/c8 production paths.
+
+### Phase 3 — Decode / multi-token GEMV
+
+- `gemv_nt_w4a16_kernel` with MT templates 1,2,4,8,16,32; prefetch/MLP tuning; shuffle reduction; guarded tails; measure packed GB/s and tokens/s vs f16 GEMV and i4 GEMV.
+- Determine GEMV↔GEMM crossover M from measurements.
+- Gate: M=1 correctness + bandwidth target (initial ≥190 GB/s packed, stretch ≥290 GB/s); MT speedup scales with weights reuse; exactness all MT.
+
+### Phase 4 — Integration and adaptive dispatch
+
+- Add C ABI functions from §6, kernel IDs in `hip_bridge.c`, validation and dispatch in `lib.blood`; extend `bloodplugs_MatrixUnit` modes.
+- Shape-aware dispatch: GEMV (M ≤ threshold), W4A16 GEMM (larger M); f16 fallback for unsupported format/alignment; keep c8 INT4 path independent.
+- Add plugin-level tests in `tests/test_dll.py` or `tests/test_w4a16_dll.py`; rebuild blob only after all gates; keep experiment kernels out of production until then.
+
+### Phase 5 — Transformer layer benchmarks and fusion
+
+- Add `tests/w4a16_transformer_bench.py` with layer shapes, realistic quantised weights, decode/prefill tables, tokens/s; optionally fused bias/SiLU and attention integration after base matmul is stable.
+- Gate: end-to-end layer benchmark shows expected weight bandwidth reduction and tokens/s improvement; document all results in `docs/w4a16-transformer-bench-output.txt` and README.
+
+---
+
+## 9. Acceptance criteria
+
+### 9.1 Hard gates (all must pass before integration)
+
+1. **Correctness:** every §3.3 test passes on first run for all supported modes/G and ragged shapes; `blood` native tests and existing DLL tests still pass (no regression in f16/i16/i8/i4).
+2. **Determinism:** repeated runs bit-identical; no atomics/GDS/GWS; no spills; kernel memory access bounds-safe.
+3. **Resource discipline:** W4A16 GEMM VGPR ≤144, 0 spills, LDS ≤ 18,432 B (7 waves/SIMD target), combine/fused path launch count 1 per GEMM (decode: 1 per GEMV call).
+4. **Benchmark exactness gate:** W4A16 benchmark scripts raise on mismatch and run before timing; documented raw logs and ranges.
+5. **No production disturbance:** `gemm_nt_i4_c8_kernel` blob/resource/benchmark unchanged; W4A16 isolated until Phase 4.
+
+### 9.2 Performance targets (initial / stretch)
+
+| Path | Shape(s) | Initial target | Stretch target | Comparator |
+|---|---|---|---|---|
+| W4A16 GEMM | 4096³ (prefill) | ≥ 12.0 TFLOPS (48% dot2 peak) | ≥ 15.0 TFLOPS (60%) | ≥ 0.85× frozen f16 kernel same run |
+| W4A16 GEMM | 2048³ / 3072³ | ≥ 11.5 TFLOPS | ≥ 15.0 TFLOPS | same |
+| W4A16 GEMM | 128/512/2048 × 11008 × 4096 | ≥ 0.85× f16 same shape | ≥ 0.95× f16 | weight traffic ~3.2–4× lower |
+| W4A16 GEMV | M=1, N=K=5120 | ≤ 70 µs (≥ 190 GB/s packed) | ≤ 45 µs (≥ 290 GB/s packed) | vs f16 GEMV 113.6 µs / i4 GEMV 55.2 µs same run |
+| W4A16 GEMV | M=1, N=K=4096 | ≤ 65 µs | ≤ 40 µs | same |
+| W4A16 multi-token | M=2,4,8,16,32 | monotonic tokens/s gain; M=8 ≤ 0.6× M=1 time per token | GEMM crossover at measured M | vs f16 GEMV/GEMM and i4 GEMV |
+| Layer benchmark | QKV/O/gate/up/down | report all; layer total no worse than f16-equivalent prefill + expected decode gain | tokens/s improvement on decode ≥ 2× vs f16 weights at same memory ceiling | same-run baselines |
+
+Weights-traffic metric for GEMM: report both weight bytes (packed + metadata) and achieved weight bandwidth; for decode report packed weight GB/s (including metadata) and equivalent FP16 GB/s.
+
+### 9.3 Reporting requirements
+
+- Every benchmark run writes raw output to `docs/w4a16-*.txt` with: git commit, date, clocks/variance where available, shape list, median + range, exactness PASS/FAIL, and same-run baseline columns.
+- Follow repository measurement discipline: baseline → decompose → instrument → optimise → verify; archive negative results; do not claim a gain without measurement evidence; do not compare across harnesses/runs without noting variance.
+
+---
+
+## 10. Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Dequant instructions consume issue slots, eroding f16 throughput | W4A16 slower than f16 at M=64 tile | 6–10% static budget measured; increase M tile/accumulators only if VGPR/occupancy permits; test larger M tile variants; document actual ratio vs f16 |
+| FP16 dequant rounding vs FP32 dequant accuracy | Model quality / tolerance failures | Define rn_f16 semantics; test against FP64 W16 and W32 tolerances; validate on realistic activation/weight distributions; if tolerance fails, investigate FP32 scale/offset variant before changing format |
+| Pair-interleaved layout unfamiliar to engines | Integration friction | Provide reference packer + explicit byte-level layout spec + roundtrip tests; conversion once at weight load; keep logical dot product unchanged |
+| G=32 metadata overhead (5.0 bpw asymmetric) | Reduces memory advantage from 4× to 3.2× | Support G=64/128 after G=32 passes; measure accuracy/latency trade-off; optional uint8 zero |
+| Small-M/GEMM threshold and occupancy | Wasted rows or low wave occupancy | Dedicated MT GEMV; measured crossover; fallback to f16 GEMM if needed |
+| Windows ROCm timing variance | False wins | Round-robin same-run baselines, median + range, sustained run separate from best-case minima |
+| Host >96 MiB memory collapse (documented) | Cannot measure DRAM-resident decode >96 MiB | Use cache-resident shapes (≤96 MiB) for decode bandwidth validation; note limitation; scale to >96 MiB only as documented limitation |
+| Scope creep into W4A8/W4A4/attention fusion | Delays core path | Keep W4A16 phases gated; new precision = new spec/format flag; do not modify c8 production path |
+
+---
+
+## 11. Open questions to resolve during Phase 0/1
+
+1. Scale/zero memory layout: canonical row-major `[N, K/G]` vs tile-blocked metadata for coalesced staging; benchmark both in Phase 1.
+2. Whether G=64/128 can share the same 64×64 kernel via a compile-time template or needs runtime group tracking; decide after G=32 baseline.
+3. Exactness of `v_dot2_f32_f16` accumulation vs FP64 reference (product exactness, denormal/FTZ behavior) on this driver — measure with power-of-two tests.
+4. Best dequant instruction sequence on this LLVM/clang build: verify `v_lop3_b32`, `v_pk_add_f16`, `v_pk_mul_f16` scheduling and VGPR pressure in `build/w4a16_gfx1031.s`; fall back to `v_xor_b32`/shifts split if LLVM fails to fuse LOP3.
+5. Multi-token GEMV vs small-tile GEMM crossover; whether MT=16/32 should use a padded tiny GEMM instead of GEMV.
+6. Whether optional FP16 output and fused bias/SiLU belong in Phase 5 or a separate format/API revision.
+
+---
+
+## 12. References
+
+- Production INT4 engine and resource data: [`README.md`](../README.md), `kernels/gemm.hip`, `docs/i4-canonical-bench-output.txt`.
+- Sherlock-it investigation: [`docs/SHERLOCK-REPORT.md`](SHERLOCK-REPORT.md) (§1–§8.10), including fp16 dot2 baseline, GEMV anchors, and issue-slot analysis.
+- RDNA2 ISA reference (local): `C:\Users\rr\Desktop\rdna2-shader-instruction-set-architecture.txt` — VOP3P `V_DOT2_F32_F16` / `V_PK_FMA_F16` / `V_PK_ADD_F16` / `V_PK_MUL_F16`, `V_LOP3_B32`, `V_LSHREV_B32`.
+- Related measurement logs: `docs/test-dll-output.txt`, `docs/i4-canonical-bench-output.txt`, `docs/i4-v5-splitk-probe-output.txt`, `docs/i4-v7-streamk-probe-output.txt`.
+- External context: leapdragon/vllm-rdna2-recipe (`PROFILE-NAVI21.md`), rdna2-v620-architecture-guide, weight-only quantisation (GPTQ/AWQ) format conventions.

@@ -1,28 +1,301 @@
-# bloodplugs — RDNA2 (gfx1031) software matrix unit, built in Blood
+# bloodplugs — RDNA2 (gfx1031) Software Cooperative Matrix Unit
 
-A **Blood** cdylib plugin (`bloodplugs.dll` + `bloodplugs.h`) that turns the AMD
-RDNA2 VALU dot-product family into a matrix engine for any LLM / native engine
-to call over a plain C ABI. Target: RX 6700 XT / Navi 22 (`gfx1031`, 40 CUs,
-96 MiB Infinity Cache, 192-bit GDDR6).
+**A Blood cdylib plugin (`bloodplugs.dll` + `bloodplugs.h`) that turns the AMD RDNA2 VALU dot-product family into a cooperative matrix engine for LLM and native engines over a plain C ABI.**
 
-RDNA2 has **no WMMA/MFMA matrix cores**. The matrix engine is the VOP3P dot
-family, issued at full VALU rate (1 instr/clk/SIMD32, 80 SIMD32 = 2560 lanes):
+- **Target:** AMD Radeon RX 6700 XT / Navi 22 (`gfx1031`), 40 CUs = 80 SIMD32, 2424 MHz, 96 MiB Infinity Cache, 192-bit GDDR6.
+- **Built with:** [Blood](https://github.com/anomalyco/blood) 0.0.25 + ROCm 10 HIP runtime (loaded dynamically at run time).
+- **Modes:** FP16 (`v_dot2_f32_f16`), INT16 (`v_dot2_i32_i16`), INT8 (`v_dot4_i32_i8`), INT4 (`v_dot8_i32_i4`).
+- **Correctness:** all integer modes are bit-exact INT32; FP16 is within `1.1e-6` relative error versus float32 NumPy.
+- **Status:** production INT4 engine `gemm_nt_i4_c8_kernel` runs at **80.9–81.0 TOPS (81.5% of the 99.29 TOPS dot8 peak)** on 3072³/4096³.
 
-| Instruction | Builtin | MACs / lane / instr | Accumulator | Kernel |
+RDNA2 has **no WMMA/MFMA matrix cores**. The matrix engine is the VOP3P dot family, issued at full VALU rate (1 instruction/clk/SIMD32, 80 SIMD32):
+
+| Instruction | Builtin | MACs / lane / instr | Accumulator | Production kernel |
 |---|---|---:|---|---|
 | `v_dot2_f32_f16` | `__builtin_amdgcn_fdot2` | 2 (fp16) | f32 | `gemm_nt_f16_kernel` |
 | `v_dot2_i32_i16` | `__builtin_amdgcn_sdot2` | 2 (i16) | i32, exact | `gemm_nt_i16_kernel` |
-| `v_dot4_i32_i8`  | `__builtin_amdgcn_sdot4` | 4 (i8)  | i32, exact | `gemm_nt_i8_kernel` |
-| `v_dot8_i32_i4`  | `__builtin_amdgcn_sdot8` | 8 (i4)  | i32, exact | `gemm_nt_i4_kernel` |
+| `v_dot4_i32_i8` | `__builtin_amdgcn_sdot4` | 4 (i8) | i32, exact | `gemm_nt_i8_kernel` |
+| `v_dot8_i32_i4` | `__builtin_amdgcn_sdot8` | 8 (i4) | i32, exact | `gemm_nt_i4_c8_kernel` |
 
-("dp4a"/"sdot4" are NVIDIA / CDNA spellings; on gfx1031 the exact names above
-are what the disassembly shows. `sdot4` = signed `v_dot4_i32_i8`.)
+("dp4a"/"dp4a/sdot4" are NVIDIA/CDNA spellings; on gfx1031 the exact names above are what the disassembly shows.)
 
-## Layout & API
+---
 
-All GEMMs are **NT**: `C[m,n] = A[m,k] @ B[n,k]^T`, row-major.
-Outputs are 4 bytes/element (`f32` for F16, `i32` for the integer modes).
-I4 operands are packed signed nibbles in `[-8,7]`, low nibble = even k, `k % 8 == 0`.
+## Contents
+
+- [Performance scores](#performance-scores)
+- [Architecture](#architecture)
+- [API](#api)
+- [Build](#build)
+- [Testing](#testing)
+- [Experiment history and negative results](#experiment-history-and-negative-results)
+- [Limitations and ceiling analysis](#limitations-and-ceiling-analysis)
+- [Repository layout](#repository-layout)
+
+---
+
+## Performance scores
+
+### Test platform and peaks
+
+| Item | Value |
+|---|---|
+| GPU | AMD RX 6700 XT (Navi 22, `gfx1031`), 12 GB VRAM |
+| Compute | 40 CUs = 20 WGPs = 80 SIMD32 |
+| Clock | 2424 MHz |
+| Cache / memory | 96 MiB Infinity Cache, 192-bit GDDR6 (384 GB/s theoretical) |
+| Driver / runtime | ROCm 10 `amdhip64_7.dll`, AMD clang 24.0.0git (HIP 7.18) |
+| Peak dot2 (f16/i16) | **24.82 TFLOPS** |
+| Peak dot4 (i8) | **49.64 TOPS** |
+| Peak dot8 (i4) | **99.29 TOPS** |
+
+Peaks use `80 SIMD32 × 32 lanes × 16 ops/instr × 2.424 GHz` (2 ops per MAC, the FLOPS convention). All percentages below use these clock-adjusted peaks.
+
+### INT4 canonical benchmark (headline)
+
+Measured through `bloodplugs.dll` device-resident API by `tests/i4_canonical_bench.py`:
+5 repeats × 15 launches per shape, warmup before timing, **median of the 5 repeat minima** with HIP events. This is a best-case measurement, not sustained throughput; any exactness mismatch raises `AssertionError` and fails the run. Raw log: [`docs/i4-canonical-bench-output.txt`](docs/i4-canonical-bench-output.txt).
+
+| Shape | Median min (ms) | TOPS | % of 99.29 peak | Range (ms) | Exact |
+|---|---:|---:|---:|---:|---|
+| 1024×1024×1024 | 0.0539 | **39.84** | 40.1% | 0.0454–0.0617 | yes |
+| 2048×2048×2048 | 0.2435 | **70.56** | 71.1% | 0.2413–0.2454 | yes |
+| 3072×3072×3072 | 0.7168 | **80.89** | **81.5%** | 0.7024–0.7230 | yes |
+| 4096×4096×4096 | 1.6977 | **80.96** | **81.5%** | 1.6771–1.7087 | yes |
+| 128×4096×4096 | 0.0859 | **50.00** | 50.4% | 0.0505–0.0982 | yes |
+
+Session-to-session variation is 3–8% (clock/thermal drift): a previous session of the same test measured 38.09 / 74.05 / 83.40 / 80.27 / 45.74 TOPS, so 3072³ stays at 80.9–83.4 TOPS across sessions. Compare variants within one harness run.
+
+### Multi-precision GEMM
+
+Kernel-only HIP-event timings from the full DLL suite, [`docs/test-dll-output.txt`](docs/test-dll-output.txt). This is a separate run from the canonical INT4 table above; numbers drift with clocks/cache state between runs.
+
+| Shape | f16 TFLOPS (% peak) | i16 TFLOPS (% peak) | i8 TOPS (% peak) | i4 TOPS (% peak, suite run) |
+|---|---:|---:|---:|---:|
+| 1024³ | 9.37 (37.8%) | 9.19 (37.0%) | 14.89 (30.0%) | 32.52 (32.8%) |
+| 2048³ | 14.02 (56.5%) | 13.93 (56.1%) | 26.69 (53.8%) | 69.85 (70.4%) |
+| 3072³ | 14.55 (58.6%) | — | 28.83 (58.1%) | 82.83 (83.4%) |
+| 4096³ | 8.91 (35.9%) | 9.15 (36.9%) | 21.78 (43.9%) | 72.30 (72.8%) |
+| 128×4096×4096 | 11.04 (44.5%) | 11.59 (46.7%) | 19.41 (39.1%) | 42.69 (43.0%) |
+
+Notes:
+- The i4 suite row routes through the production `gemm_nt_i4_c8_kernel`; the canonical table above is the authoritative INT4 record. `gemm_nt_i4_kernel` (control) is preserved for comparison and is still exercised by `tests/i4_experiments.py`.
+- f16 4096³ has a 128 MiB working set (A 32 + B 32 + C 64 MiB), which exceeds the 96 MiB Infinity Cache and is sensitive to clocks and memory state; other f16 4096³ runs reached **14.76 TFLOPS** (59.5% of dot2 peak). On 3072³ (72 MiB) the kernel holds ~14.5–14.7 TFLOPS.
+- i4 4096³ working set is 80 MiB, so it stays inside Infinity Cache; the canonical i4 result is 80.96 TOPS.
+
+### Decode GEMV path (auto for small M)
+
+Wave-per-row GEMV kernels (`gemv_nt_{f16,i16,i8,i4}_kernel`) with MT in {1,2,4,8} (padded M), activations staged in dynamic LDS, `uint4` weight loads (512 B per wave load), and `__shfl_xor` reduction. Auto-dispatch: f16/i16 GEMV for M ≤ 4, i8/i4 GEMV for M ≤ 8; override with `bloodplugs_set_gemv_max(0..8)`.
+
+Burst timing (wall-clock, launch overhead amortized), N = K = 4096/5120, weights fit in the 96 MiB Infinity Cache:
+
+| Weights | M | GEMM forced | GEMV | GEMV effective GB/s |
+|---|---:|---:|---:|---:|
+| f16 4096² (32 MiB) | 1 | 284.9 µs | 82.0 µs | 409 GB/s |
+| f16 5120² (50 MiB) | 1 | 319.4 µs | 113.6 µs | 461 GB/s |
+| i8 4096² (16 MiB) | 1 | 189.3 µs | 72.1 µs | 233 GB/s |
+| i8 5120² (25 MiB) | 1 | 180.3 µs | 77.2 µs | 340 GB/s |
+| i4 4096² (8 MiB) | 1 | 106.2 µs | 50.8 µs | 165 GB/s |
+| i4 5120² (12 MiB) | 1 | 121.8 µs | 55.2 µs | 238 GB/s |
+
+Calibration versus Navi-21-class anchors scaled to RX 6700 XT 384 GB/s DRAM: f16 GEMV reaches 73–76% of theoretical DRAM bandwidth (392–461 GB/s absolute; weights are cache-resident so bursts can exceed 384 GB/s), compared with rocBLAS fp16 GEMV at 443.9 GB/s (87.7% on a 512 GB/s card). **Open issue on this host:** any working set above 96 MiB collapses to ~20–25 GB/s even in PyTorch (D2D copy 19 GB/s, sum 25 GB/s, torch GEMV 128 MiB 12.7 GB/s; ours 24 GB/s), so DRAM-resident streaming could not be validated on this machine.
+
+### Optimization history (before/after)
+
+All improvements verified by exactness checks; see [`docs/SHERLOCK-REPORT.md`](docs/SHERLOCK-REPORT.md) for the baseline → decompose → instrument → optimize → verify evidence.
+
+| Kernel | v1 baseline | Final | Change |
+|---|---:|---:|---:|
+| f16 4096³ | 11.66 TFLOPS | 14.76 TFLOPS | **+26.6%** |
+| f16 2048³ | 11.05 TFLOPS | 13.75 TFLOPS | **+24.4%** |
+| i8 4096³ | 23.23 TOPS | 28.72 TOPS | **+23.6%** |
+| i8 2048³ | 16.39 TOPS | 25.48 TOPS | **+55.5%** |
+| i8 1024³ | 8.06 TOPS | 15.93 TOPS | **+97.6%** |
+| i4 4096³ | 41.40 TOPS (BK=64) | 57.95 TOPS (BK=128, old control) → **80.96 TOPS (c8)** | **+95.6%** |
+| i4 2048³ | 26.41 TOPS | 48.50 TOPS (BK=128) → **70.56 TOPS (c8)** | **+167%** |
+
+Key production steps:
+1. **LDS layout and vector reads** — deep-buffered `__align__(16)` LDS with stride 68/132 dwords converts fragment reads to conflict-free `ds_read_b128` (3 per kp for 32 dots); the hot loop went from `ds_read2_b32 ×6/kp` to `ds_read_b128 ×3/kp`.
+2. **Software pipeline** — 1 barrier per K stage with next-stage `global_load_dwordx4` issued before dots and staged through VGPRs into the alternate LDS buffer.
+3. **i8 BK fix** — double buffering with BK=32 bytes regressed i8; raising BK to 64 bytes restored and exceeded baseline.
+4. **INT4 BK=128** — 128 int4 elements = 64 packed bytes per stage, 117 VGPR, 17,408 B LDS, 7 waves/SIMD for the control kernel; 4096³ 41.40 → 57.95 TOPS.
+5. **SCMU v3 fast 8-wave cluster (`c8`)** — unguarded full-tile staging loads, outer stage loop unrolled ×2, full-KP unroll 4, 16-byte vector epilogue, 141 VGPR (144 allocation, 3 blocks/WGP = 6 waves/SIMD), 33,792 B LDS, 0 spills. Exact INT4 reached 80.9–81.0 TOPS (81.5% of peak).
+
+Round-robin comparison of the INT4 production dispatch (HIP-event medians, 9 bursts; [`docs/i4-v3-probe-output.txt`](docs/i4-v3-probe-output.txt), [`docs/i4-v3-probe2-output.txt`](docs/i4-v3-probe2-output.txt), [`docs/i4-dispatch-probe-output.txt`](docs/i4-dispatch-probe-output.txt)):
+
+| Shape | old 8×8 base | old 8×4 | c8 (production) | Best speed-up |
+|---|---:|---:|---:|---:|
+| 1024³ | 33–34 TO | 38–39 TO | **45.3–45.8 TO** | 1.33× base |
+| 2048³ | 55–56 TO | 52 TO | **70.2–71.7 TO** | 1.27× base |
+| 3072³ | 71–73 TO | 56 TO | **80.3–82.0 TO** | 1.13× base |
+| 4096³ | 64–67 TO | 55 TO | **74.1–75.8 TO** | 1.14× base |
+| 128×4096×4096 | 30–31 TO | 33–37 TO | **43.2–46.4 TO** | 1.43× base |
+| 512×4096×4096 | 43–46 TO | 48 TO | **62.4–68.1 TO** | 1.35× base |
+| 128×4096×11008 | 54.1 TO | 49.8 TO | **58.3 TO** | 1.08× |
+
+### Vendor baseline (torch + rocBLAS, same RX 6700 XT)
+
+Dedicated head-to-head run with torch 2.17.0a0 + ROCm 10.4 / rocBLAS (see [`docs/SHERLOCK-REPORT.md`](docs/SHERLOCK-REPORT.md) §7):
+
+| Shape | rocBLAS fp16 GEMM | bloodplugs f16 | Ratio (rocBLAS / bloodplugs) |
+|---|---:|---:|---:|
+| 1024³ | 14.38 TFLOPS | 12.63 | 1.14× |
+| 2048³ | 18.38 TFLOPS | 13.75 | 1.34× |
+| 3072³ | 21.11 TFLOPS | 14.67 | 1.44× |
+| 4096³ | 21.30 TFLOPS | 14.76 | 1.44× |
+| 128×4096×4096 | 12.30 TFLOPS | 12.14 | 1.01× |
+
+rocBLAS reaches 85.8% of the 24.82 TFLOPS dot2 peak at 4096³ with tighter register tiling / fewer non-dot instructions. `torch._int_mm` (int8) fails on gfx1031 with `HIPBLAS_STATUS_INVALID_VALUE` from `hipblasLtMatmulAlgoGetHeuristic`, while bloodplugs provides exact int8/i16/i4 paths through the C ABI. Use rocBLAS for dense fp16 prefill, or bloodplugs for exact integer GEMM and as the matrix-unit dispatch layer.
+
+### Measurement methodology and caveats
+
+- **Timing:** kernel-only HIP events; device-resident API (no host/device copies in the timed loop); warmup launches before measurement.
+- **Driver timing trap:** on this Windows ROCm 10 driver, a D2H `hipMemcpy` queued between `hipEventRecord(stop)` and `hipEventSynchronize` makes elapsed time negative/noisy (3 negative values in 20 samples). Public calls order launch → sync (records event elapsed) → D2H copy; re-probe: 0 negatives in 200.
+- **Short kernels:** kernels under ~50 µs show event quantisation noise and are excluded from conclusions (e.g. 512³ baselines varied 7–54 TOPS).
+- **No cache counters:** gfx10 rocprof exposes no cache hit/miss counters (78 counters total, zero cache counters), so Infinity Cache claims rest on throughput/bandwidth inference only.
+- **Variance:** clock/thermal drift of 3–8% across sessions; compare variants within one round-robin harness.
+
+---
+
+## Architecture
+
+### Data path and plugin stack
+
+```mermaid
+flowchart TB
+    subgraph Caller["LLM engine / C caller"]
+        E["C ABI call: gemm_* / dev_* / matrix_unit_*"]
+    end
+    subgraph DLL["bloodplugs.dll (Blood cdylib)"]
+        ABI["src/lib.blood: validation, byte sizes, grid, swizzle, dispatch"]
+        SCMU["src/scmu.blood: MatrixUnit (mode, fragments, commit)"]
+        BLOB["src/kernel_blob.blood: embedded gfx1031 hsaco (12 kernels)"]
+        BRIDGE["src/hip_bridge.c: LoadLibrary(HIP_PATH\\bin\\amdhip64_7.dll)"]
+    end
+    subgraph GPU["RX 6700 XT (gfx1031)"]
+        MOD["hipModuleLoadData: 12 kernels"]
+        VALU["80 SIMD32 VALU: v_dot2_f32_f16 / v_dot2_i32_i16 / v_dot4_i32_i8 / v_dot8_i32_i4"]
+        LDS["LDS 2 x [kp][row], stride 68/132 dwords (64 KiB/workgroup cap)"]
+        IC["96 MiB Infinity Cache (group_m swizzled tile order)"]
+        VRAM["VRAM: A/B/C device buffers"]
+    end
+    E --> ABI --> SCMU
+    ABI --> BRIDGE
+    SCMU --> BRIDGE
+    BRIDGE --> MOD --> VALU
+    VRAM -->|global_load_dwordx4 stage k+1| LDS
+    LDS -->|ds_read_b128 per kp| VALU
+    VALU -->|32 or 64 accumulators/lane| VRAM
+    IC -. serves tiled A/B strips .- LDS
+```
+
+### Per-block software pipeline (double buffered, one barrier per K stage)
+
+```mermaid
+flowchart LR
+    S0["prologue: load stage 0 -> VGPRs -> LDS buf 0; barrier"]
+    L["issue global loads of stage ks+1 into VGPRs (dwordx4)"]
+    D["compute stage ks: 8 or 16 kp x 32/64 dots, ds_read_b128 per kp"]
+    W["write staged VGPRs -> LDS buf (ks+1)&1 (ds_write2)"]
+    B["s_barrier (1 per stage)"]
+    N{"ks+1 < stages?"}
+    S0 --> L --> D --> W --> B --> N
+    N -->|yes| L
+    N -->|no| EP["epilogue: compute last stage; store outputs"]
+```
+
+### Production kernel portfolio (embedded in `bloodplugs.dll`)
+
+The embedded blob contains 12 gfx1031 kernels generated from `kernels/gemm.hip`:
+
+| Kernel | Role | Tile / configuration | VGPR | LDS (B) | Occupancy |
+|---|---|---|---:|---:|---|
+| `gemm_nt_f16_kernel` | FP16 GEMM | 64×64×64 B K-stage, 128 threads (4 waves) | 117 | 17,408 | 7 waves/SIMD |
+| `gemm_nt_i16_kernel` | INT16 GEMM | 64×64×64 B K-stage, 128 threads | 117 | 17,408 | 7 waves/SIMD |
+| `gemm_nt_i8_kernel` | INT8 GEMM | 64×64×64 B K-stage, 128 threads | 117 | 17,408 | 7 waves/SIMD |
+| `gemm_nt_i4_kernel` | INT4 control GEMM (fallback) | 64×64, BK=128 int4 (64 B), 4×8 lane = 32 acc | 117 | 17,408 | 7 waves/SIMD |
+| `gemm_nt_i4_coop1_kernel` | single-accumulator-group experiment | 64×64, BK=64 int4, 512 threads, 1×8 = 8 acc | 86 | 8,704 | 11 waves/SIMD |
+| `gemv_nt_f16_kernel` | FP16 decode GEMV | wave-per-row, MT ∈ {1,2,4,8}, dynamic LDS | 54 | dynamic | — |
+| `gemv_nt_i16_kernel` | INT16 decode GEMV | wave-per-row | 54 | dynamic | — |
+| `gemv_nt_i8_kernel` | INT8 decode GEMV | wave-per-row | 54 | dynamic | — |
+| `gemv_nt_i4_kernel` | INT4 decode GEMV | wave-per-row | 54 | dynamic | — |
+| `gemm_nt_i4_8x8_kernel` | older 8×8 fallback | 64×128 tile, 8×8 lane = 64 acc, 5 waves/SIMD | 180 | 25,600 | 5 waves/SIMD |
+| `gemm_nt_i4_8x4_kernel` | small-shape fallback | 8×4 lane = 32 acc | 117 | 17,408 | 7 waves/SIMD |
+| **`gemm_nt_i4_c8_kernel`** | **production INT4 engine** | **128×128 8-wave cluster (2×4 waves), 256 threads, 8×8 lane = 64 acc, BK=128, strides 132/132** | **141** | **33,792** | **3 blocks/WGP = 6 waves/SIMD** |
+
+### INT4 dispatch policy (`launch_i4`)
+
+1. **GEMV** when `M ≤ 8` (override with `bloodplugs_set_gemv_max`).
+2. **c8 (`gemm_nt_i4_c8_kernel`)** when:
+   - `M ≥ 128` and `N ≥ 128`,
+   - c8 block count `ceil(M/128) × ceil(N/128) ≥ 32` (conservative crossover),
+   - `K ≥ 128` and `K % 128 == 0`,
+   - A/B 16-byte aligned (C alignment required only when `N % 4 != 0`).
+3. **Fallbacks:** old 8×8 (M, N ≥ 2048), 8×4, and the control kernel.
+
+The 32-block gate comes from an 11-round small-shape probe ([`docs/i4-small-dispatch-probe-output.txt`](docs/i4-small-dispatch-probe-output.txt)); it is a conservative crossover, not an absolute boundary. 8×4 wins most points below 32 blocks (128³ 0.326 vs 0.295 TOPS; 384³ 6.86 vs 6.17; 128×1024² 13.34 vs 10.51; 640³ 19.90 vs 19.32), with measured exceptions at 512³ (c8 12.405 vs 8×4 11.624) and 256×1024² (c8 20.883 vs 19.645); c8 wins from ~32 blocks (768³ 29.34 vs 25.95; 1024³ 42.44 vs 38.23; 256×2048² 39.84 vs 36.56).
+
+### SCMU: Software Cooperative Matrix Unit
+
+`src/scmu.blood` provides a stateful matrix-unit facade that behaves like a cooperative matrix engine:
+
+```c
+typedef struct bloodplugs_MatrixUnit {
+    uint32_t mode;   // 0=I4 1=I8 2=I16 3=F16
+    uint32_t flags;
+    uint64_t m, n, k;
+    uint64_t a_ptr, b_ptr, c_ptr;   // device fragments owned by the unit
+    uint64_t group_m;               // Infinity-Cache tile swizzle width
+} bloodplugs_MatrixUnit;
+```
+
+- `bloodplugs_matrix_unit_init(&u, mode, m, n, k)` allocates the fragments.
+- `bloodplugs_matrix_unit_load_a/b(&u, bytes, nbytes)` copies host operands to device.
+- `bloodplugs_matrix_unit_multiply_accumulate(&u)` runs the cooperative dot engine over K.
+- `bloodplugs_matrix_unit_commit(&u, c_bytes, nbytes)` syncs and copies the device result back.
+- `bloodplugs_matrix_unit_set_swizzle(&u, group_m)` changes tile rasterisation.
+- `bloodplugs_matrix_unit_destroy(&u)` releases fragments.
+
+Fragment layout: f16/i16/i8 and the INT4 fallback use a 64×64 output tile, 4 wave32 per block, 2×2 waves of 32×32, 4 rows × 8 cols = 32 accumulators per lane, K stage 64 bytes per row, double-buffered LDS. The INT4 fast path (`gemm_nt_i4_c8_kernel`) uses the 8-wave 128×128 cluster described above. `choose_schedule(m,n,k)` in Blood hints GEMV (M ≤ 8, memory-bound) vs GEMM vs batched GEMM.
+
+### RDNA2 unit coverage — what is actually used
+
+| RDNA2 unit (gfx1031) | Used? | How / why not |
+|---|---|---|
+| 80 SIMD32 VALU (40 CU) | **Yes** | Every block runs on the same SIMD32s as pixel/vertex/compute shaders; 1 issue/clk/SIMD; no VOPD (that is RDNA3). |
+| VOP3P dot family | **Yes, all four** | `v_dot2_f32_f16`, `v_dot2_i32_i16`, `v_dot4_i32_i8`, `v_dot8_i32_i4` — 2/2/4/8 MACs per lane per instruction, full rate. |
+| Packed FP16 (`v_pk_fma_f16`) | No | Shares VALU with dot2 and issues slower (0.767 vs 0.860 instr/clk/SIMD); `v_dot2_f32_f16` accumulates in f32 and is the better inner loop. |
+| Scalar unit | **Yes (automatic)** | Wave-uniform tile coords, loop counters and base addresses compile to `s_*`/SGPR ops running beside VALU issue. |
+| LDS (128 KiB/WGP, 64 banks, 64 KiB/workgroup cap) | **Yes** | f16/i8/i16: 17,408 B (strides 68/68); INT4 fallback: 17,408 B (68/132); c8: 33,792 B (132/132). 64-bank model: `ds_read_b128`/`ds_write2_b32` conflict-free at 68/132 (mod-32 model refuted: the `pk` plane-permutation was neutral). |
+| Registers / occupancy | **Used, measured** | Wave32 VGPR allocates in 16-reg granules: 117→128 (7 waves/SIMD), 179→192 (5), 141→144 (c8: 7 waves capacity → 3 blocks/WGP = 6 waves/SIMD). 168 VGPR (→176) drops the 8-wave cluster to 2 blocks = 4 waves/SIMD and measured ~8% slower. |
+| Infinity Cache 96 MiB | **Yes (tile swizzle)** | `group_m=4` column-group rasterisation; f16 4096³ working set is 128 MiB (exceeds IC, measured 14.5 → 9.1 TFLOPS cliff in one run vs 3072³); i4 4096³ working set is 80 MiB (fits). Explicit DLC/SLC store hints (L2 bypass / Hit-No-Allocate) were **slower** (62.7 vs 80.3 TOPS at 3072³) and rejected. |
+| L2 / DRAM | Yes | 128 B fetch granularity; rows are loaded as `dwordx4` (16 B/lane, 64–128 B per row chunk). |
+| "3D units": shader cores via graphics API | Same hardware | Vulkan/D3D12 compute shaders execute on the same 80 SIMD32s; HIP builtins expose the full dot family including `fdot2`/`sdot8` that SPIR-V/HLSL do not. No extra throughput exists there. |
+| TMUs (160), ROPs (64), ray accelerators (40) | **No — cannot GEMM** | Texture filtering/format conversion, fixed-function blend/export and BVH traversal are not programmable MAC arrays; using them adds issue slots and shares the same memory system. |
+| Wave64 (`-mwavefrontsize64`) | No | Measured 0.77× control (41.1 vs 53.3 TOPS at 4096³): wave64 is issued as two wave32 passes on gfx10, doubling control/register footprint with no extra throughput. |
+| GDS / GWS | **No** | Not allocated via HIP on this stack; see [Experiment history](#experiment-history-and-negative-results). Cross-WGP coordination stays on global-memory atomics/L2. |
+
+---
+
+## API
+
+All GEMMs are **NT**: `C[m,n] = A[m,k] @ B[n,k]^T`, row-major. Outputs are 4 bytes/element (`f32` for F16, `i32` for integer modes). INT4 operands are packed signed nibbles in `[-8, 7]`, low nibble = even `k`, `k % 8 == 0` (packed bytes = `k/2`). Integer results are bit-exact INT32.
+
+The generated header is `build/bloodplugs.h` (not committed; regenerate with `blood build ... --emit-header`).
+
+### Lifecycle and diagnostics
+
+```c
+int32_t bloodplugs_init(void);
+int32_t bloodplugs_device_count(void);
+int32_t bloodplugs_sync(void);
+uint64_t bloodplugs_set_swizzle(uint64_t group_m);
+uint64_t bloodplugs_set_gemv_max(uint64_t v);   // 0 disables GEMV auto-dispatch
+double  bloodplugs_last_kernel_ms(void);         // last kernel duration via HIP events
+uint64_t bloodplugs_last_error(uint8_t *out, size_t out_len); // copies message, returns length
+```
+
+Return codes: `0` = OK; negative values are plugin errors (`-1` arguments, `-2` length, `-3` OOM, `-4` copy, `-5` load, `-6` launch, `-7` sync) or a negative bridge/HIP error code.
 
 ### Host-buffer API (copies in → launch → sync → copy out)
 
@@ -37,400 +310,73 @@ int32_t bloodplugs_gemm_i4 (const uint8_t *a, size_t a_len, const uint8_t *b, si
                             int32_t *c, size_t c_len, uint64_t m, uint64_t n, uint64_t k);
 ```
 
-`*_ex` variants take an explicit swizzle `group_m` (0 = auto). Return `0` = OK,
-negative = plugin error (`-1` args, `-2` length, `-3` OOM, `-4` copy, `-5` load,
-`-6` launch, `-7` sync) or a negative bridge/HIP code. `bloodplugs_last_error(out)`
-copies the HIP/bridge message; `bloodplugs_last_kernel_ms()` returns the last
-kernel duration measured by HIP events after a sync.
+- `*_ex` variants take an explicit swizzle `group_m` (`0` = auto).
+- `bloodplugs_gemm_i4_coop1` / `_ex` target the single-accumulator-group control kernel.
 
 ### Device-resident API (no per-call copies)
 
-`bloodplugs_dev_alloc(bytes) -> u64`, `bloodplugs_dev_free(ptr)`,
-`bloodplugs_dev_write(dst, src, len)`, `bloodplugs_dev_read(dst, len, src)`,
-`bloodplugs_dev_gemm_{f16,i16,i8,i4}(a, b, c, m, n, k)` (+ `_ex` with swizzle),
-`bloodplugs_sync()`, `bloodplugs_set_swizzle(group_m)`.
+```c
+uint64_t bloodplugs_dev_alloc(uint64_t bytes);
+int32_t  bloodplugs_dev_free(uint64_t ptr);
+int32_t  bloodplugs_dev_write(uint64_t dst, const uint8_t *src, size_t len);
+int32_t  bloodplugs_dev_read(uint8_t *dst, size_t len, uint64_t src);
 
-### SCMU: Software Cooperative Matrix Unit (`src/scmu.blood`)
+int32_t bloodplugs_dev_gemm_f16 (uint64_t a, uint64_t b, uint64_t c, uint64_t m, uint64_t n, uint64_t k);
+int32_t bloodplugs_dev_gemm_f16_ex(uint64_t a, uint64_t b, uint64_t c, uint64_t m, uint64_t n, uint64_t k, uint64_t group_m);
+// same pattern for i16, i8, i4 (and i4_coop1 / i4_coop1_ex)
+```
 
-A stateful matrix-unit facade that behaves like a cooperative matrix engine:
+Example (device-resident, timed kernel-only via `bloodplugs_last_kernel_ms`):
 
 ```c
-typedef struct bloodplugs_MatrixUnit {
-    uint32_t mode;   // 0=I4 1=I8 2=I16 3=F16
-    uint32_t flags;
-    uint64_t m, n, k;
-    uint64_t a_ptr, b_ptr, c_ptr;   // device fragments owned by the unit
-    uint64_t group_m;               // Infinity-Cache tile swizzle width
-} bloodplugs_MatrixUnit;
+#include "bloodplugs.h"
 
-bloodplugs_matrix_unit_init(&u, mode, m, n, k);     // allocates fragments
-bloodplugs_matrix_unit_load_a(&u, a_bytes, nbytes); // host -> device A
-bloodplugs_matrix_unit_load_b(&u, b_bytes, nbytes); // host -> device B
-bloodplugs_matrix_unit_multiply_accumulate(&u);     // cooperative dot engine over K
-bloodplugs_matrix_unit_commit(&u, c_bytes, nbytes); // sync + device -> host C
-bloodplugs_matrix_unit_set_swizzle(&u, group_m);
-bloodplugs_matrix_unit_destroy(&u);
+if (bloodplugs_init() != 0) return -1;
+uint64_t da = bloodplugs_dev_alloc(m * (k / 2));   // packed i4 A
+uint64_t db = bloodplugs_dev_alloc(n * (k / 2));   // packed i4 B
+uint64_t dc = bloodplugs_dev_alloc((uint64_t)m * n * 4);
+bloodplugs_dev_write(da, a_packed, m * (k / 2));
+bloodplugs_dev_write(db, b_packed, n * (k / 2));
+
+int32_t rc = bloodplugs_dev_gemm_i4(da, db, dc, m, n, k);
+bloodplugs_sync();                                  // sync before reading timing/result
+double ms = bloodplugs_last_kernel_ms();
+bloodplugs_dev_read(c_out, (size_t)m * n * 4, dc);
+
+bloodplugs_dev_free(da); bloodplugs_dev_free(db); bloodplugs_dev_free(dc);
 ```
 
-Fragment layout: f16/i16/i8 and the INT4 fallback use a 64×64 output tile,
-4 wave32 per block, 2×2 waves of 32×32, each lane 4 rows × 8 cols = 32
-accumulators, K stage 64 bytes per row, double-buffered LDS. The INT4 fast
-path (`gemm_nt_i4_c8_kernel`) uses an 8-wave 128×128 cluster (2×4 waves, 256
-threads, 8×8 lane = 64 accumulators/lane, 33,792 B LDS, 141 VGPR → 3 blocks/WGP
-= 6 waves/SIMD). `choose_schedule(m,n,k)` in Blood hints GEMV (m ≤ 8,
-memory-bound) vs GEMM vs batched GEMM.
+### SCMU device fragments
 
-## Flowcharts
-
-### Data path and plugin stack
-
-```mermaid
-flowchart TB
-    subgraph Caller["LLM engine / C caller"]
-        E["C ABI call: gemm_* / dev_* / matrix_unit_*"]
-    end
-    subgraph DLL["bloodplugs.dll (Blood cdylib)"]
-        ABI["src/lib.blood: validation, byte sizes, grid, swizzle"]
-        SCMU["src/scmu.blood: MatrixUnit (mode, fragments, commit)"]
-        BLOB["src/kernel_blob.blood: embedded gfx1031 hsaco"]
-        BRIDGE["src/hip_bridge.c: LoadLibrary(HIP_PATH\\bin\\amdhip64_7.dll)"]
-    end
-    subgraph GPU["RX 6700 XT (gfx1031)"]
-        MOD["hipModuleLoadData: 12 kernels"]
-        VALU["80 SIMD32 VALU: v_dot2_f32_f16 / v_dot2_i32_i16 / v_dot4_i32_i8 / v_dot8_i32_i4"]
-        LDS["LDS 2 x [kp][row] stride 68 dwords (64 KiB/workgroup cap)"]
-        IC["96 MiB Infinity Cache (swizzled 64x64 tile order)"]
-        VRAM["VRAM: A/B/C device buffers + activity"]
-    end
-    E --> ABI --> SCMU
-    ABI --> BRIDGE
-    SCMU --> BRIDGE
-    BRIDGE --> MOD --> VALU
-    VRAM -->|global_load_dwordx4 stage k+1| LDS
-    LDS -->|3x ds_read_b128 per kp| VALU
-    VALU -->|4x8 accumulators/lane| VRAM
-    IC -. serves tiled A/B strips .- LDS
+```c
+int32_t bloodplugs_matrix_unit_init(bloodplugs_MatrixUnit *u, uint32_t mode, uint64_t m, uint64_t n, uint64_t k);
+int32_t bloodplugs_matrix_unit_load_a(bloodplugs_MatrixUnit *u, const uint8_t *src, size_t len);
+int32_t bloodplugs_matrix_unit_load_b(bloodplugs_MatrixUnit *u, const uint8_t *src, size_t len);
+int32_t bloodplugs_matrix_unit_multiply_accumulate(bloodplugs_MatrixUnit *u);
+int32_t bloodplugs_matrix_unit_commit(bloodplugs_MatrixUnit *u, uint8_t *dst, size_t len);
+void    bloodplugs_matrix_unit_set_swizzle(bloodplugs_MatrixUnit *u, uint64_t group_m);
+int32_t bloodplugs_matrix_unit_destroy(bloodplugs_MatrixUnit *u);
 ```
 
-### Per-block software pipeline (double buffered, one barrier per K stage)
+### Embedded runtime hooks
 
-```mermaid
-flowchart LR
-    S0["prologue: load stage 0 -> VGPRs -> LDS buf 0; barrier"]
-    L["issue global loads of stage ks+1 into VGPRs (dwordx4)"]
-    D["compute stage ks: 8 or 16 kp x 32 dots, 3x ds_read_b128 per kp"]
-    W["write staged VGPRs -> LDS buf (ks+1)&1 (ds_write2)"]
-    B["s_barrier (1 per stage)"]
-    N{"ks+1 < stages?"}
-    S0 --> L --> D --> W --> B --> N
-    N -->|yes| L
-    N -->|no| EP["epilogue: compute last stage; store 4x8 outputs"]
-```
+`blood_thread_enter()`, `blood_thread_leave()`, `blood_last_trap_code()`, `blood_last_trap_msg()`, `blood_cdylib_last_trap()` are generated by the Blood runtime for foreign-thread registration and trap reporting.
 
-## RDNA2 unit coverage — what is actually used, and the "3D units" question
+HIP is loaded dynamically in this order: `BLOODPLUGS_HIP_DLL` → `%HIP_PATH%\bin\amdhip64_7.dll` → `%ROCM_PATH%\bin\amdhip64_7.dll` → `C:\Rocm10\bin\amdhip64_7.dll` → bare DLL names. This deliberately prefers the ROCm 10 runtime over the System32 copy, which reports `hipErrorNoDevice` for gfx1031 on this machine.
 
-| RDNA2 unit (gfx1031) | Used? | How / why not |
-|---|---|---|
-| 80 SIMD32 VALU (40 CU) | **Yes** | Every block is 4 wave32 on the same SIMD32s that run pixel/vertex/compute shaders. 1 issue/clk/SIMD; no VOPD (that is RDNA3). |
-| VOP3P dot family | **Yes, all four** | `v_dot2_f32_f16`, `v_dot2_i32_i16`, `v_dot4_i32_i8`, `v_dot8_i32_i4` — 2/2/4/8 MACs per lane per instruction, full-rate. |
-| Packed FP16 (`v_pk_fma_f16`) | No (not needed) | Shares VALU with dot2 and issues slower (0.767 vs 0.860 instr/clk/SIMD); `v_dot2_f32_f16` accumulates in f32 and is the better inner loop. |
-| Scalar unit | **Yes (automatic)** | Wave-uniform tile coords, loop counters and base addresses compile to `s_*`/SGPR ops, running beside VALU issue. |
-| LDS (128 KiB/WGP, 64 banks, 64 KiB/workgroup cap) | **Yes** | f16/i8/i16: 17,408 B (strides 68/68); INT4 pair: 25,600 B (68/132) or 33,792 B (132/132, c8 cluster). 64-bank model: `ds_read_b128`/`ds_write2_b32` conflict-free at 68/132 (mod-32 model refuted: the `pk` plane-permutation was neutral). |
-| Registers / occupancy | **Used, measured** | Wave32 VGPR allocates in 16-reg granules: 117→128 (7 waves/SIMD), 179→192 (5), 141/144 (c8: 7 waves capacity → 3 blocks/WGP = 6 waves/SIMD). 168 VGPR (→176) drops the 8-wave cluster to 2 blocks = 4 waves/SIMD and was measured ~8% slower. |
-| Infinity Cache 96 MiB | **Yes (tile swizzle)** | `group_m=4` column-group rasterisation; f16 4096³ working set 128 MiB exceeds IC (14.5 → 9.1 TFLOPS cliff vs 3072³). i4 4096³ workspace is 80 MiB (fits). Explicit DLC/SLC store hints (L2 bypass / Hit-No-Allocate) were measured **slower** (e.g. 62.7 vs 80.3 TOPS at 3072³) and rejected. |
-| L2 / DRAM | Yes | 128 B fetch granularity; rows are loaded as `dwordx4` (16 B/lane, 64–128 B per row chunk). |
-| "3D units": shader cores via graphics API | Same hardware | Vulkan/D3D12 compute shaders execute on the exact same 80 SIMD32s and would at best reach `v_dot4_i32_i8` via SPIR-V integer-dot; HIP builtins expose the full dot family (including `fdot2`/`sdot8`) that SPIR-V/HLSL do not. No extra throughput exists there. |
-| TMUs (160), ROPs (64), ray accelerators (40) | **No — cannot GEMM** | TMUs do texture filtering/format conversion (8-bit filter precision), ROPs do fixed-function blend/export, ray accelerators do BVH traversal. None are programmable MAC arrays; using them adds issue slots and shares the same memory system. |
-| Wave64 (`-mwavefrontsize64`) | No | Measured 0.77× control (41.1 vs 53.3 TOPS at 4096³): wave64 is issued as two wave32 passes on gfx10, doubling control/register footprint with no extra throughput. |
-| Split-K / stream-K | Next | For M=128–512 wide-N prefill the c8 grid has only 32–128 blocks; split-K=2..4 + combine kernel is the planned fix (workspace fits IC). |
-
-## Measured on RX 6700 XT (gfx1031, 40 CUs, 2424 MHz)
-
-Peaks at 2424 MHz: dot2 (f16/i16) = 24.8 TFLOPS, dot4 (i8) = 49.6 TOPS,
-dot8 (i4) = 99.3 TOPS. Kernel time = HIP events (`bloodplugs_last_kernel_ms`),
-min of 15 runs after warmup, device-resident API (no copies in the loop).
-Full log: `docs/test-dll-output.txt`.
-
-| Shape | f16 (dot2) | i16 (dot2) | i8 (dot4) | i4 (dot8, SCMU v3) |
-|---|---:|---:|---:|---:|
-| 1024³ | 9.89 TF (39.8%) | 9.11 TF (36.7%) | 15.60 TO (31.4%) | **39.84 TO (40.1%)** |
-| 2048³ | 13.75 TF (55.4%) | 14.44 TF (58.2%) | 26.91 TO (54.2%) | **70.56 TO (71.1%)** |
-| 3072³ | 14.46 TF (58.2%) | — | 28.90 TO (58.2%) | **80.89 TO (81.5%)** |
-| 4096³ | 9.14 TF (36.8%) | 8.93 TF (36.0%) | 23.11 TO (46.6%) | **80.96 TO (81.5%)** |
-| 128×4096×4096 | 11.67 TF (47.0%) | 11.29 TF (45.5%) | 19.46 TO (39.2%) | **50.00 TO (50.4%)** |
-
-(f16/i16/i8 are from the current `docs/test-dll-output.txt` run. The i4 column
-is the latest canonical record in `docs/i4-canonical-bench-output.txt`: 5
-repeats × 15 launches, median of repeat minima (a best-case measurement, not
-sustained throughput); within-session ranges 1024³ 34.8–47.3, 2048³ 70.0–71.3,
-3072³ 80.2–82.5, 4096³ 80.4–82.0, 128×4096² 43.7–85.0 TOPS. The previous
-session of the same test read 38.09 / 74.05 / 83.40 / 80.27 / 45.74 TOPS —
-3–8% session variance (3072³ 80.9–83.4 across sessions). `docs/test-dll-output.txt`
-is a separate suite run (i4 32.52 / 69.85 / 82.83 / 72.30 / 42.69) and the host's
-clocks also drift across sustained runs (f16 4096³ read 14.76 TF in one run and
-9.14 TF here). Compare variants within one harness/run; the canonical log now
-raises AssertionError on any INT4 mismatch. The i4 column routes through
-`gemm_nt_i4_c8_kernel`.)
-
-Correctness: f16 max rel ≤ 1.1e-6 vs float32 numpy; i16/i8/i4 are **bit-exact**
-vs int64 numpy on all tested shapes including odd/tail dimensions
-(65×33×17, 65×33×40). `blood test` runs 8/8 native tests including GPU ones.
-
-### SCMU first experiment: one vs multiple accumulator groups (INT4)
-
-Same 64×64 tile, same 64-byte K stage, same double-buffered LDS:
-
-| Kernel | threads | VGPR | LDS B | waves/block | occupancy waves/SIMD | accumulators/lane | 1024³ | 2048³ | 3072³ | 4096³ |
-|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
-| `gemm_nt_i4_kernel` (4 groups, BK=128) | 128 | 117 | 17408 | 4 | 7 (43.8%) | 4×8 = 32 | 30.90 TO | 49.93 TO | 56.26 TO | 54.52 TO |
-| `gemm_nt_i4_coop1_kernel` (1 group, BK=64) | 512 | 86 | 8704 | 16 | 11 (68.8%) | 1×8 = 8 | 10.17 TO | 14.49 TO | 16.27 TO | 17.28 TO |
-
-The single-accumulator-group variant has *higher* occupancy but is **~3.1× slower**
-at 4096³: 4× more LDS instructions per dot (3 LDS instr per 8 dots vs 3 per 32)
-and 4× fewer independent accumulators per lane. Multiple accumulator groups per
-lane win — the baseline is already the right cooperative structure. (Control also
-benefits from the larger BK=128 stage; coop1 is kept at its original 64-element stage.)
-Log: `docs/scmu-experiment-output.txt`.
-
-### Before / after (sherlock-it, verified)
-
-| Kernel | v1 baseline (single buffer, BK=32, ds_read2) | final | change |
-|---|---:|---:|---:|
-| f16 4096³ | 11.66 TF | 14.76 TF | **+26.6%** |
-| f16 2048³ | 11.05 TF | 13.75 TF | **+24.4%** |
-| i8 4096³ | 23.23 TO | 28.72 TO | **+23.6%** |
-| i8 2048³ | 16.39 TO | 25.48 TO | **+55.5%** |
-| i8 1024³ | 8.06 TO | 15.93 TO | **+97.6%** |
-| i4 4096³ | 41.40 TO (BK=64) | 57.95 TO (BK=128) | **+40.0%** |
-| i4 2048³ | 26.41 TO (BK=64) | 48.50 TO (BK=128) | **+83.6%** |
-
-See `docs/SHERLOCK-REPORT.md` for the full bottleneck analysis, root causes
-(including a measured i8 regression from BK=32 double buffering), instrumentation
-trap (HIP event elapsed goes negative when a D2H memcpy is queued between
-`hipEventRecord(stop)` and `hipEventSynchronize` on this driver — fixed by
-syncing before the copy), and next actions. `docs/DEBATE.md` has the two-subagent
-debate synthesis.
-
-### Decode GEMV path (auto for small M)
-
-Added wave-per-row GEMV kernels (`gemv_nt_{f16,i16,i8,i4}_kernel`) with MT in
-{1,2,4,8} (padded M), activation X staged in dynamic LDS, uint4 weight loads
-(512 B per wave load), `__shfl_xor` reduction. `bloodplugs_gemm_*` /
-`bloodplugs_dev_gemm_*` auto-dispatch: f16/i16 GEMV for M<=4, i8/i4 GEMV for
-M<=8 (measured), override with `bloodplugs_set_gemv_max(0..8)` (0 = off).
-
-Burst-timing (wall, launch overhead amortized), N=K=4096/5120, weights fit 96 MiB IC:
-
-| weights | M | GEMM forced | GEMV | GEMV effective GB/s |
-|---|---:|---:|---:|---:|
-| f16 4096² (32 MiB) | 1 | 284.9 us | 82.0 us | 409 GB/s |
-| f16 5120² (50 MiB) | 1 | 319.4 us | 113.6 us | 461 GB/s |
-| i8 4096² (16 MiB) | 1 | 189.3 us | 72.1 us | 233 GB/s |
-| i8 5120² (25 MiB) | 1 | 180.3 us | 77.2 us | 340 GB/s |
-| i4 4096² (8 MiB) | 1 | 106.2 us | 50.8 us | 165 GB/s |
-| i4 5120² (12 MiB) | 1 | 121.8 us | 55.2 us | 238 GB/s |
-
-Calibration vs the Navi-21 anchors (scaled to RX 6700 XT 384 GB/s DRAM):
-f16 GEMV 392-461 GB/s (73-76% measured; weights fit IC so bursts can exceed
-384 GB/s), vs rocBLAS fp16 GEMV 443.9 GB/s (87.7% on a 512 GB/s card).
-Open issue: on this host any working set > 96 MiB collapses to ~20-25 GB/s
-even in torch (D2D copy 19 GB/s, sum 25 GB/s, torch GEMV 128 MiB 12.7 GB/s;
-ours 24 GB/s), so DRAM-resident streaming could not be validated here.
-
-### INT4 isolated variant experiments (control = shipping kernel)
-
-`tests/i4_experiments.py` (median of 7 bursts x 8 launches, exact i32 PASS):
-
-| variant | VGPR | LDS B | waves/SIMD | 1024³ | 2048³ | 3072³ | 4096³ | 128×4096×4096 |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| control `gemm_nt_i4_kernel` (4×8, 2×2, s68) | 117 | 17408 | 7 | 23.75 | 47.38 | 55.20 | 53.32 | 28.93 |
-| `i4v_stride64` (A: 16 KiB LDS) | 117 | 16384 | 8 | 23.58 | 45.72 | 50.32 | 48.73 | 28.06 |
-| `i4v_8x4` (B: 8×4 lane) | 117 | 17408 | 7 | **32.39** | 53.02 | 55.72 | 53.75 | 29.76 |
-| `i4v_4x1` (C: tile 128×32) | 125 | 21504 | 6 | 22.71 | 39.80 | 47.16 | 46.72 | **30.66** |
-| `i4v_1x4` (C: tile 32×128) | 131 | 21504 | 6 | 27.16 | 39.30 | 52.98 | 48.35 | 21.95 |
-| `i4v_8x8` (64 acc, tile 64×128) | 179 | 25600 | 5 | 29.33 | **53.33** | **68.53** | **60.96** | 29.11 |
-| `gemm_nt_i4_w64` (E: wave64) | 117 | 17408 | 7 | 24.23 | 37.80 | 40.55 | 41.14 | 27.94 |
-
-(TOPS, median; `docs/i4-experiments-output.txt` has variability %. Control is
-~53 TOPS median here vs 57.95 event-min in the table above - timing method
-difference; compare within the harness.) Findings: occupancy is NOT the lever
-(stride64 +14% occupancy is slower); arithmetic density/ILP is: 8×8 (0.0625
-LDS instr/dot vs 0.094, 64 accumulators) wins large shapes (up to 68.5 TOPS =
-69% of peak at 3072³); 8×4 wins small shapes (1.36x at 1024³); wave64 loses
-(0.77x at 4096³); 4×1 helps only M=128 shapes.
-
-### SCMU v3 INT4 fast 8-wave cluster kernel (landed)
-
-Four parallel analysis agents (ISA/issue-slot, LDS-bank/routing, tile/occupancy,
-alternative-paths/compiler) decomposed the 8×8 kernel from `build/*.s` and the
-local RDNA2 ISA. Key finding: the hot aligned K-stage of the old 8×8 kernel is
-**1,297 instructions per 1,024 SDOT8 (78.95% dot slots)**; the loss is static
-non-dot issue slots (111-instruction staging load block, 686-instruction scalar
-epilogue, waits, tail), not LDS bank conflicts, not latency hiding. RDNA2 has
-one issue slot per SIMD32, no dual issue, DPP is incompatible with V_DOT8.
-
-Implemented in the plugin blob (kernel id 11, `gemm_nt_i4_c8_kernel`): 8-wave
-128×128 cluster (2×4 waves, 256 threads, 8×8 lane = 64 acc), unguarded full-tile
-staging loads, outer stage loop unrolled by 2, full-KP unroll 4, 16-byte vector
-epilogue, **141 VGPR → 144 alloc → 3 blocks/WGP = 6 waves/SIMD**, 33,792 B LDS,
-0 spills. Dispatch: GEMV for M≤8; c8 when M,N≥128, **c8 block count ≥ 32**
-(ceil(m/128)*ceil(n/128)), K≥128, K%128==0 and 16-byte aligned (C alignment only
-when N%4==0); old 8×8/8×4/control remain fallbacks. The 32-block gate came from
-the 11-round small-shape probe (`docs/i4-small-dispatch-probe-output.txt`); it is
-a conservative crossover rather than an absolute boundary: 8×4 wins most points
-below 32 blocks (128³ 0.326 vs 0.295 TOPS; 384³ 6.86 vs 6.17; 128×1024² 13.34
-vs 10.51; 640³ 19.90 vs 19.32), with measured exceptions at 512³ (c8 12.405 vs
-8×4 11.624) and 256×1024² (c8 20.883 vs 19.645); c8 wins from ~32 blocks (768³
-29.34 vs 25.95; 1024³ 42.44 vs 38.23; 256×2048² 39.84 vs 36.56). `tests/test_dll.py`
-now runs six ragged plugin-level cases: 130×130×384, 129×257×512, 131×129×256
-(fallback) and 130×2048×384, 129×2065×512, 131×2051×256 (c8 path). Build also passes
-`-mllvm -amdgpu-skip-cache-invalidations` (removes dead `buffer_gl0_inv` after
-barriers; measured neutral within noise).
-
-Round-robin HIP-event medians (9 bursts, `docs/i4-v3-probe-output.txt`,
-`docs/i4-v3-probe2-output.txt`, `docs/i4-dispatch-probe-output.txt`):
-
-| Shape | old 8×8 base | old 8×4 | c8 (fixed) | best speed-up |
-|---|---:|---:|---:|---:|
-| 1024³ | 33–34 TO | 38–39 TO | **45.3–45.8 TO** | 1.33× base |
-| 2048³ | 55–56 TO | 52 TO | **70.2–71.7 TO** | 1.27× base |
-| 3072³ | 71–73 TO | 56 TO | **80.3–82.0 TO** | 1.13× base |
-| 4096³ | 64–67 TO | 55 TO | **74.1–75.8 TO** | 1.14× base |
-| 128×4096×4096 | 30–31 TO | 33–37 TO | **43.2–46.4 TO** | 1.43× base |
-| 512×4096×4096 | 43–46 TO | 48 TO | **62.4–68.1 TO** | 1.35× base |
-| 128×4096×11008 | 54.1 TO | 49.8 TO | **58.3 TO** | 1.08× |
-
-Canonical record (`docs/i4-canonical-bench-output.txt`, 5×15 runs, median of
-repeat minima, best-case not sustained): 3072³ **80.89 TOPS (81.5% of the 99.3
-TOPS peak)**, 4096³ 80.96 (81.5%), 2048³ 70.56 (71.1%), 1024³ 39.84 (40.1%),
-128×4096² 50.00 (50.4%). The previous session of the same test gave 83.40 /
-80.27 / 74.05 / 38.09 / 45.74 — 3–8% session variance; 3072³ stays 80.9–83.4
-across sessions. `docs/test-dll-output.txt` is a separate suite run (32.52 /
-69.85 / 82.83 / 72.30 / 42.69). The old control kernel is preserved and still
-governs `tests/i4_experiments.py`.
-
-Rejected after measurement: kp-plane permutation `pk` (neutral → 64-bank model
-confirmed), DLC/SLC-DLC cache-bypass stores (slower), outer2 8×8 64×128 with
-`launch_bounds(128,5)` (76.8 at 3072³ but loses at 2048/512×4096), cluster8
-unroll8 (168 VGPR → 4 waves/SIMD, −8%), 4×16/16×4 lane shapes, BK256, wave64.
-
-8×16 128-acc tile (v4, isolated): 128×128 tile, 2×2 waves, 128 threads,
-196–233 VGPR/0 spills, exact PASS; stride-128 conflict-free remap (32,768 B LDS,
-4 blocks/WGP) 0.73–0.92× c8, stride-132 standard staging (33,792 B, 3 blocks/WGP)
-0.88–0.94× c8 (best s132_u2: 2048³ 63.7 vs 70.2, 3072³ 71.1 vs 81.9, 4096³
-64.7 vs 69.5). The 128-acc operand-density gain (6 ds_read/128 SDOT8) does not
-compensate for dropping from 6 to 3–4 waves/SIMD; rejected, c8 stays frozen.
-Logs: `docs/i4-v4-probe-output.txt`, `docs/i4-small-dispatch-probe-output.txt`.
-
-Split-K prototype (v5, isolated: `kernels/i4_v5.hip`, `tests/i4_v5_splitk_probe.py`):
-K-slice c8 (`blockIdx.z` split, separate K offset, full row stride) with the SSA
-machine scheduler (140 VGPR, 33,792 B LDS, 3 blocks/WGP; splits=1 matches c8
-within 2%) plus an int4 combine kernel. Corrected slot math: `128×4096×11008`
-is M=128, N=4096, K=11008 → **1×32 = 32 c8 output blocks** (86 is the number of
-K stages, not blocks; the 86-block case is `M=128, N=11008, K=4096`). 60 resident
-c8 blocks. Exact PASS for splits 2/3/5 including ragged `130×257×384`. Measured
-(`docs/i4-v5-splitk-probe-output.txt`, `docs/i4-v5-splitk-sweep-output.txt`):
-combine costs 15–23 µs. Split-2 loses on several shapes (`128×4096×4096` 36.4
-vs 47.1; `256×4096×4096` 46.6 vs 49.2) but wins on wide-N/long-K shapes
-(`128×11008×4096`: 49.3 vs 44.6 in the first probe, 46.5 vs 39.1 in the sweep;
-`256×4096×11008`: 69.0 vs 65.6 and 68.9 vs 65.1). Split-3 has the most
-consistent gains (+7–8% on `128×4096×11008` 62.6 vs 58.2, +7–9% on
-`256×4096×11008` 71.1 vs 65.6, +13% on `128×11008×4096` 50.2 vs 44.6); split-5
-is more sensitive to combine overhead and scheduling rounds. The
-`512×4096×4096` sweep row is unstable (c8 36.85 TOPS vs 65.95 in the first
-probe) and is not used for dispatch decisions. Host launch rejects
-`splits < 1` or `splits > K/128` (unwritten partial guard). Not integrated; c8
-stays frozen as the production path; next architecture project is stream-K.
-
-Hierarchical supercluster experiment (v6, isolated: `kernels/i4_v6.hip`,
-`tests/i4_v6_supercluster_probe.py`): on RDNA2 there is no cross-WGP LDS,
-cluster barrier or WGP pinning, so a supercluster is a scheduling group of
-consecutive c8 workgroups assigned a CM×CN block of adjacent output tiles
-(sharing A or B through L1/L2/Infinity Cache). `gemm_nt_i4_sc_kernel` has the
-same c8 core (148 VGPR with the SSA scheduler, 33,792 B LDS, 0 spills, 3
-blocks/WGP = 6 waves/SIMD; CM=CN=1/gm=4 reproduces the frozen c8 tile order).
-All 16 exactness checks PASS across cluster geometries including ragged M/N
-(dummy cluster slots return early). Measured (9-burst round-robin, gm=4): **no
-cluster mode beats frozen c8** — `sc 1x1` matches c8 within ±1.5% (3072³ 79.36
-vs 79.61, 4096³ 77.05 vs 77.03, 512×4096² 62.56 vs 63.65), N-pair `1x2`, M-pair
-`2x1`, `2x2`, `1x4`, `2x4`, `4x2` are 0.92–0.99× on squares (max 1.01× at
-256×4096², within noise), and M-clusters lose on 128×4096² (0.65–0.82×) because
-`tiles_m=1` fills half the grid with dummy slots. Conclusion: pairing pods via
-tile-order coordination adds no measured throughput over the existing `group_m`
-swizzle; c8 stays the production engine. Log:
-`docs/i4-v6-supercluster-probe-output.txt`.
-
-Persistent Stream-K experiment (v7, isolated: `kernels/i4_v7.hip`,
-`tests/i4_v7_streamk_probe.py`): W = min(60, U) persistent workers (20 WGPs ×
-3 blocks) divide the unit work space U = T·(K/128) evenly; each worker sweeps
-contiguous tile-stage segments and writes full 128×128 INT32 partials into
-deterministic slots by physical tile, with no atomics or cross-WGP sync;
-`i4v7_combine_kernel` sums the overlapping slots per tile in O(slots) using
-the first/last-worker formulas (`group_m` passed to both kernels; kernel
-requires W ≤ U so every worker owns at least one unit). Resources with the SSA
-scheduler: `i4v7_streamk_kernel` 139 VGPR, 33,792 B LDS, 0 spills (3
-blocks/WGP); combine 21 VGPR, 0 LDS. All 6 exactness checks PASS (strict,
-ragged `130×257×384`, small-W `128×384×640 W=7`, clamped W for U<60). Measured
-(9-burst round-robin, gm=4, `docs/i4-v7-streamk-probe-output.txt`):
-
-| Shape | c8 blocks | frozen c8 | split-3 | v7 Stream-K | v7 vs c8 |
-|---|---:|---:|---:|---:|---:|
-| 128×4096×4096 | 32 | **48.30** | 44.77 | 41.35 | 0.86× |
-| 128×4096×11008 | 32 | 58.84 | **63.92** | 60.61 | 1.03× |
-| 128×11008×4096 | 86 | 46.33 | 52.12 | **55.05** | **1.19×** |
-| 256×4096×4096 | 64 | 51.38 | 49.63 | **51.45** | 1.00× |
-| 512×4096×4096 | 128 | **69.43** | 57.42 | 57.67 | 0.83× |
-| 256×4096×11008 | 64 | 66.08 | **71.21** | 66.63 | 1.01× |
-
-Breakdown on 128×4096×4096: v7 kernel 69.53 µs + combine 17.03 µs (total
-with launch gap 103.9 µs vs c8 88.9 µs). Conclusion: partial/mixed result —
-Stream-K removes wave quantization on 128×11008×4096 (86 blocks over 20 WGPs →
-+19%, beating split-3 by 5.6%) and ties on two wide-K shapes, but loses on
-shapes where c8 is already well balanced because partial-tile write + combine
-traffic (≈W+T partial tiles instead of T) and the second launch exceed the
-scheduling gain; split-3 remains better on 128×4096×11008 and 256×4096×11008.
-Not integrated; c8 stays frozen as the production path.
-
-GDS / GWS check (negative, host-side + one faulting probe; do not run the probe):
-RDNA2 ISA 2.3.2/3.7/10.5 documents 64 kB GDS accessible by all WGPs with
-`ds_* ... gds` and M0 = {base[15:0], size[15:0]}. It is not usable from HIP on
-this stack: LLVM AMDGPUUsage marks address space 2 (Region/GDS) as **"not
-implemented for AMDHSA"**; a `ds_write_b32 ... gds` kernel faults with
-`rc=719 unspecified launch failure` regardless of M0 (unset, 0x1000, 0xFFFF,
-0x4000, 0x8000) because M0 is only a window descriptor — ROCm/HIP never grants
-a kernel a GDS allocation (no KFD GDS-allocation ioctl; `gds_segment_byte_size`
-metadata does not request one). GWS is separate: LLVM compiles cooperative
-groups `this_grid().sync()` to `ds_gws_barrier v0 gds` and provides
-`__builtin_amdgcn_ds_gws_*`, but on this RX 6700 XT / Windows ROCm 10 stack
-`hipDeviceAttributeCooperativeLaunch = 0` and `CooperativeMultiDeviceLaunch = 0`
-(and Windows ROCm exposes no `AMDKFD_IOC_ALLOC_QUEUE_GWS`), so GWS allocation
-via HIP is unavailable. Cross-WGP coordination stays on global-memory
-atomics/L2 (Stream-K v5 and v7 measured; both not integrated).
-`kernels/gds_probe.hip` / `tests/gds_probe.py` remain as a negative-result
-reproducer only — repeated GDS faults wedged the GPU until reboot.
-
-Issue-slot ceiling: with the 8×8 lane tile the inherent floor is 64
-`ds_read_b128` + waits + loop + staging + barrier per 1,024 dots ≈ 1,150 instr
-→ ~89% static dot fraction; realistic full-chip ceiling is ~80–85 TOPS and
-90+ TOPS is not reachable on gfx1031 (single issue slot, no DPP on V_DOT8,
-VGPR granule caps larger accumulator tiles). Next candidates: 8×16 128-acc
-tile (rejected in v4), W4A16 (dot2 peak 24.8 TFLOPS → ~18–20 achievable), real
-transformer prefill/decode benchmarks. Logs: `docs/i4-v3-probe-output.txt`,
-`docs/i4-v3-probe2-output.txt`, `docs/i4-dispatch-probe-output.txt`,
-`docs/i4-v2-experiments-output.txt`, `docs/i4-cluster-probe-output.txt`.
+---
 
 ## Build
 
-Requirements on this machine: Blood 0.0.25, ROCm 10 at `C:\Rocm10`
-(`HIP_PATH`/`ROCM_PATH` set), RX 6700 XT, Python 3.12 + numpy for the harness.
+Requirements on this machine: Blood 0.0.25, ROCm 10 at `C:\Rocm10` (`HIP_PATH`/`ROCM_PATH` set), RX 6700 XT, Python 3.12 + NumPy for the harness. The build scripts are PowerShell scripts targeting Windows.
 
 ```powershell
 # 1. compile kernels/gemm.hip -> build/gemm_gfx1031.hsaco (+ .s) and regenerate src/kernel_blob.blood
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_kernels.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_kernels.ps1
 
-# 1b. optional: build isolated INT4 experiment kernels (i4_variants, w64, v2, v3, v4, v5, v5_ssa, v6, v7)
-#     These are NOT embedded in the production blob.
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_i4_experiments.ps1
+# 1b. optional: build isolated INT4 experiment kernels (NOT embedded in the production blob)
+#     i4_variants, i4_w64, i4_v2, i4_v3, i4_v4, i4_v5, i4_v5_ssa, i4_v6, i4_v7
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build_i4_experiments.ps1
 
 # 2. Blood checks + native tests (8 tests, 4 run on the GPU)
 blood check
@@ -442,50 +388,219 @@ blood build bloodplugs --release --emit cdylib --emit-header build\bloodplugs.h 
 # 4. end-to-end correctness + benchmarks through the DLL
 python tests\test_dll.py
 python tests\scmu_experiment.py
+python tests\i4_canonical_bench.py
 ```
 
-The bridge loads HIP dynamically: `BLOODPLUGS_HIP_DLL` → `%HIP_PATH%\bin\amdhip64_7.dll`
-→ `%ROCM_PATH%\bin\...` → `C:\Rocm10\bin\amdhip64_7.dll` → bare DLL names.
-This deliberately prefers the ROCm 10 runtime over the `System32` copy (the
-latter reports `hipErrorNoDevice` for gfx1031 on this machine).
+Kernel compile flags include:
 
-## Files
+```
+C:\Rocm10\lib\llvm\bin\clang.exe --offload-arch=gfx1031 --cuda-device-only -O3 ^
+  --rocm-device-lib-path=C:\Rocm10\lib\llvm\amdgcn\bitcode ^
+  -mllvm -amdgpu-skip-cache-invalidations
+```
+
+`--cuda-device-only -o *.hsaco` emits a `__CLANG_OFFLOAD_BUNDLE__` wrapper; the build script extracts the ELF with `clang-offload-bundler --unbundle --type=o` for `llvm-readelf`/`llvm-objdump` resource inspection. Experiments that need the SSA machine scheduler add `-mllvm -amdgpu-use-ssa-machine-scheduler`; wave64 experiments add `-mwavefrontsize64`.
+
+---
+
+## Testing
+
+| Command | What it covers |
+|---|---|
+| `blood test` | 8 native Blood tests (4 run on the GPU) |
+| `python tests\test_dll.py` | End-to-end validation, correctness across precisions and ragged shapes (including six plugin-level ragged INT4 cases), device API, benchmarks, swizzle sweep |
+| `python tests\scmu_experiment.py` | SCMU MatrixUnit API validation + one-vs-multi accumulator-group experiment |
+| `python tests\i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate raises on mismatch) |
+| `python tests\i4_experiments.py` | Isolated INT4 variants (correctness, TOPS, VGPR/LDS/occupancy) |
+| `python tests\i4_v2_experiments.py` | 8×8 follow-ups and swizzle sweep |
+| `python tests\i4_cluster_probe.py`, `tests\i4_pk_probe.py` | Interleaved swizzle/cluster probe; kp-plane permutation probe |
+| `python tests\i4_v3_probe.py`, `tests\i4_v3_probe2.py`, `tests\i4_dispatch_probe.py`, `tests\i4_small_dispatch_probe.py` | SCMU v3 fast-path, skip-cache-invalidations, swizzle and dispatch threshold probes |
+| `python tests\i4_v4_probe.py` | 8×16 128-acc tile exactness + timing |
+| `python tests\i4_v5_splitk_probe.py` | Split-K exactness + timing vs c8 |
+| `python tests\i4_v6_supercluster_probe.py` | Supercluster cluster-geometry exactness + timing vs c8 |
+| `python tests\i4_v7_streamk_probe.py` | Persistent Stream-K exactness + timing vs c8 and split-3 |
+
+Correctness verified in [`docs/test-dll-output.txt`](docs/test-dll-output.txt): f16 max relative error ≤ 1.1e-6 vs float32 NumPy; i16/i8/i4 **bit-exact** vs int64 NumPy on all tested shapes including tails (65×33×17, 65×33×40) and ragged plugin-level cases:
+- fallback path: 130×130×384, 129×257×512, 131×129×256
+- c8 path: 130×2048×384, 129×2065×512, 131×2051×256
+
+All 8 native Blood tests pass (`blood test`), and `test_dll.py` / `scmu_experiment.py` pass.
+
+---
+
+## Experiment history and negative results
+
+The repository follows the measurement discipline **baseline → decompose → instrument → optimise → verify**. Every experiment is isolated in `kernels/i4_v*.hip` and built by `tools/build_i4_experiments.ps1`; production stays frozen unless a variant wins within one round-robin harness.
+
+### SCMU first experiment: one vs multiple accumulator groups (INT4)
+
+Same 64×64 tile, 64-byte K stage, double-buffered LDS:
+
+| Kernel | threads | VGPR | LDS B | waves/block | waves/SIMD | acc/lane | 1024³ | 2048³ | 3072³ | 4096³ |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| `gemm_nt_i4_kernel` (4 groups, BK=128) | 128 | 117 | 17,408 | 4 | 7 | 4×8 = 32 | 30.90 | 49.93 | 56.26 | 54.52 |
+| `gemm_nt_i4_coop1_kernel` (1 group, BK=64) | 512 | 86 | 8,704 | 16 | 11 | 1×8 = 8 | 10.17 | 14.49 | 16.27 | 17.28 |
+
+Higher occupancy did not help: coop1 has 4× more LDS instructions per dot (3 LDS per 8 dots vs 3 per 32) and 4× fewer independent accumulators, making it ~3.1× slower at 4096³. Log: [`docs/scmu-experiment-output.txt`](docs/scmu-experiment-output.txt).
+
+### Isolated INT4 variants (control = shipping fallback kernel)
+
+`tests/i4_experiments.py`, median of 7 bursts × 8 launches, exact INT32 PASS:
+
+| Variant | VGPR | LDS B | waves/SIMD | 1024³ | 2048³ | 3072³ | 4096³ | 128×4096×4096 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| control `gemm_nt_i4_kernel` | 117 | 17,408 | 7 | 23.75 | 47.38 | 55.20 | 53.32 | 28.93 |
+| `i4v_stride64` | 117 | 16,384 | 8 | 23.58 | 45.72 | 50.32 | 48.73 | 28.06 |
+| `i4v_8x4` | 117 | 17,408 | 7 | **32.39** | 53.02 | 55.72 | 53.75 | 29.76 |
+| `i4v_4x1` | 125 | 21,504 | 6 | 22.71 | 39.80 | 47.16 | 46.72 | **30.66** |
+| `i4v_1x4` | 131 | 21,504 | 6 | 27.16 | 39.30 | 52.98 | 48.35 | 21.95 |
+| `i4v_8x8` | 179 | 25,600 | 5 | 29.33 | **53.33** | **68.53** | **60.96** | 29.11 |
+| `gemm_nt_i4_w64` (wave64) | 117 | 17,408 | 7 | 24.23 | 37.80 | 40.55 | 41.14 | 27.94 |
+
+Findings: occupancy is **not** the lever (stride64 with +14% occupancy is slower); arithmetic density/ILP is (8×8 has 64 accumulators and 0.0625 LDS instr/dot vs 0.094); 8×4 wins small shapes; 4×1 helps only M=128; wave64 loses (0.77×). Log: [`docs/i4-experiments-output.txt`](docs/i4-experiments-output.txt).
+
+### Rejected optimisations (all measured)
+
+| Proposal | Result | Reason |
+|---|---|---|
+| Wave64 (`-mwavefrontsize64`) | 0.77× control | Issued as two wave32 passes, no extra throughput |
+| `i4v_stride64` (16 KiB LDS, 8 waves/SIMD) | Slower | 4-way LDS store bank conflicts |
+| kp-plane permutation (`pk`) | Neutral | Confirms 64-bank model; no gain |
+| DLC / SLC-DLC cache-bypass stores | Slower | e.g. 62.7 vs 80.3 TOPS at 3072³ |
+| Fast 64×128 8×8 `lb5` / cluster8 unroll8 | Mixed / −8% | 168 VGPR drops to 4 waves/SIMD; loses at 2048³ and 512×4096² |
+| 4×16 / 16×4 lane shapes | Slower | 53.1 / 45.1 TOPS on 3072³ vs 69.83 base |
+| BK=256 | Rejected | Resource/occupancy cost |
+| Unroll 1/2, 2×2 waves, split-A | Rejected | Measured slower |
+| 8×16 128-acc tile (v4) | 0.73–0.94× c8 | 196–233 VGPR; dropping from 6 to 3–4 waves/SIMD outweighs operand-density gain |
+| Supercluster tile-order (v6) | ≤1.01× c8, mostly 0.92–0.99× | No gain beyond existing `group_m` swizzle |
+| GDS memory | Faults `rc=719`, can wedge GPU | No runtime allocation path via HIP |
+| GWS barriers | Unavailable | `hipDeviceAttributeCooperativeLaunch = 0` on this stack |
+
+### SCMU v3 issue-slot decomposition and c8
+
+For the old 8×8 kernel, the hot aligned K-stage was **1,297 instructions per 1,024 SDOT8 (78.95% dot slots)**; the loss came from static non-dot issue slots (111-instruction staging block, 686-instruction scalar epilogue, waits, tail) — not LDS bank conflicts and not latency hiding. RDNA2 has one issue slot per SIMD32, no dual issue, and DPP is incompatible with `V_DOT8`. The c8 kernel attacked those static slots directly: unguarded full-tile staging loads, outer stage loop unrolled by 2, full-KP unroll 4, 16-byte vector epilogue.
+
+The `c8` cluster is 8 waves (2×4), 256 threads, 8×8 lane = 64 accumulators, 128×128 tile, BK=128; **141 VGPR → 144 allocation → 3 blocks/WGP = 6 waves/SIMD**, 33,792 B LDS, 0 spills. It is the production INT4 engine.
+
+### Split-K prototype (v5, isolated — not integrated)
+
+`kernels/i4_v5.hip`: K-slice c8 (`blockIdx.z` split, separate K offset, full row stride) with SSA machine scheduler (140 VGPR, 33,792 B LDS, 3 blocks/WGP; splits=1 matches c8 within 2%) plus an INT4 combine kernel. Exact PASS for splits 2/3/5 including ragged `130×257×384`; host rejects `splits < 1` or `splits > K/128`. Corrected block math: `128×4096×11008` is M=128, N=4096, K=11008 → **1×32 = 32 output blocks** (86 is the K-stage count); the 86-block case is M=128, N=11008, K=4096.
+
+| Shape | c8 blocks | frozen c8 | split-2 | split-3 | split-5 |
+|---|---:|---:|---:|---:|---:|
+| 128×4096×4096 | 32 | **47.1 TO** | 36.4 | 41.3 | 37.8 |
+| 128×4096×11008 | 32 | 58.2 TO | 55.1 | **62.6 (+7%)** | **62.5 (+7%)** |
+| 128×11008×4096 | 86 | 44.6 TO | 49.3 (+11%) | **50.2 (+13%)** | 44.2 |
+| 256×4096×4096 | 64 | **49.2 TO** | 46.6 | 47.8 | 43.5 |
+| 512×4096×4096 | 128 | **66.0 TO** | 56.1 | 54.4 | 43.5 |
+| 256×4096×11008 | 64 | 65.6 TO | 69.0 (+5%) | **71.1 (+8%)** | 70.8 |
+
+Combine costs 15–23 µs. Split-2 loses on several shapes but wins on wide-N/long-K; split-3 is the most consistent; split-5 is sensitive to combine overhead. The `512×4096×4096` sweep row is unstable and excluded from decisions. Logs: [`docs/i4-v5-splitk-probe-output.txt`](docs/i4-v5-splitk-probe-output.txt), [`docs/i4-v5-splitk-sweep-output.txt`](docs/i4-v5-splitk-sweep-output.txt).
+
+### 8×16 128-acc tile (v4, isolated — rejected)
+
+128×128 tile, 2×2 waves, 128 threads, 196–233 VGPR, 0 spills, exact PASS. Stride-128 conflict-free remap (32,768 B LDS, 4 blocks/WGP) was 0.73–0.92× c8; stride-132 standard staging (33,792 B, 3 blocks/WGP) was **0.88–0.94× c8** (best s132_u2: 2048³ 63.7 vs 70.2; 3072³ 71.1 vs 81.9; 4096³ 64.7 vs 69.5). Rejected; c8 stays frozen. Log: [`docs/i4-v4-probe-output.txt`](docs/i4-v4-probe-output.txt).
+
+### Hierarchical supercluster scheduling (v6, isolated — rejected)
+
+`kernels/i4_v6.hip` (`gemm_nt_i4_sc_kernel`): cluster geometry CM×CN output tiles per supercluster, members consecutive in launch order, group_m swizzle over cluster rows, 1-D grid with early-return dummy slots. SSA scheduler: 148 VGPR, 33,792 B LDS, 0 spills → 3 blocks/WGP = 6 waves/SIMD. `CM=CN=1, gm=4` reproduces frozen c8 tile order (within ±1.5%). All 16 exactness checks PASS including ragged M/N.
+
+| Shape | frozen c8 | sc 1x1 | sc 1x2 N | sc 2x1 M | sc 2x2 | sc 2x4 | best cluster vs c8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1024³ | **44.91** | 41.88 | 38.13 | 39.94 | 37.45 | 38.63 | 0.89× |
+| 2048³ | 68.67 | 69.56 | 62.75 | 65.64 | 62.95 | 63.58 | 0.96× |
+| 3072³ | **79.61** | 79.36 | 78.97 | 78.36 | 78.69 | 78.90 | 0.99× |
+| 4096³ | **77.03** | 77.05 | 75.36 | 74.94 | 75.41 | 75.00 | 0.98× |
+| 128×4096² | **39.78** | 38.26 | 37.16 | 25.76 | 32.17 | 39.52 | 0.99× |
+| 256×4096² | 45.06 | 45.03 | 44.78 | 45.21 | 45.65 | 42.00 | 1.01× (noise) |
+| 512×4096² | **63.65** | 62.56 | 60.22 | 62.94 | 60.25 | 60.34 | 0.99× |
+
+No cluster mode beats frozen c8; M-clusters lose badly on M=128 shapes because `tiles_m=1` fills half the grid with dummy slots (0.65×). Rejected. Log: [`docs/i4-v6-supercluster-probe-output.txt`](docs/i4-v6-supercluster-probe-output.txt).
+
+### Persistent Stream-K (v7, isolated — mixed result, not integrated)
+
+`kernels/i4_v7.hip`: W = min(60, U) persistent workers (20 WGPs × 3 blocks) divide unit work space U = T·(K/128) evenly; each worker sweeps contiguous tile-stage segments, accumulates with the frozen c8 core, and writes full 128×128 INT32 partials into deterministic slots by physical tile without atomics or cross-WGP sync. `i4v7_combine_kernel` sums overlapping slots in O(slots) using first/last-worker formulas; both kernels receive `group_m` (combine inverts the swizzle to find each physical tile's scheduling index). Requires W ≤ U (host clamps; every worker owns ≥ 1 unit). Resources (SSA): streamk kernel 139 VGPR, 33,792 B LDS, 0 spills (3 blocks/WGP); combine 21 VGPR, 0 LDS. All 6 exactness checks PASS (strict, ragged `130×257×384`, small-W `128×384×640 W=7`).
+
+| Shape | c8 blocks | frozen c8 | split-3 | v7 Stream-K | v7 vs c8 |
+|---|---:|---:|---:|---:|---:|
+| 128×4096×4096 | 32 | **48.30** | 44.77 | 41.35 | 0.86× |
+| 128×4096×11008 | 32 | 58.84 | **63.92** | 60.61 | 1.03× |
+| 128×11008×4096 | 86 | 46.33 | 52.12 | **55.05** | **1.19×** |
+| 256×4096×4096 | 64 | 51.38 | 49.63 | **51.45** | 1.00× |
+| 512×4096×4096 | 128 | **69.43** | 57.42 | 57.67 | 0.83× |
+| 256×4096×11008 | 64 | 66.08 | **71.21** | 66.63 | 1.01× |
+
+Breakdown on 128×4096×4096: v7 kernel 69.53 µs + combine 17.03 µs (total 103.9 µs with launch gap vs c8 88.9 µs). Stream-K removes wave quantization on 128×11008×4096 (+19%, +5.6% over split-3) and ties on two wide-K shapes, but partial-tile write + combine traffic (≈W+T partials vs T) and the second launch exceed the scheduling gain where c8 is already balanced / balanced enough. Not integrated; c8 stays frozen. Log: [`docs/i4-v7-streamk-probe-output.txt`](docs/i4-v7-streamk-probe-output.txt), analysis in [`docs/SHERLOCK-REPORT.md`](docs/SHERLOCK-REPORT.md) §8.10.
+
+### GDS / GWS check (negative — do not run the probe)
+
+RDNA2 ISA 2.3.2/3.7/10.5 documents 64 kB GDS accessible by all WGPs with `ds_* ... gds` and M0 = {base[15:0], size[15:0]}. It is **not usable from HIP on this stack**:
+
+- LLVM AMDGPUUsage marks address space 2 (Region/GDS) **"not implemented for AMDHSA"**. The `"amdgpu-gds-size"` function attribute compiles but adds no GDS field to gfx1031 v6 code-object metadata.
+- A `ds_write_b32 ... gds` kernel faults with `rc=719 unspecified launch failure` regardless of M0 (unset, 0x1000, 0xFFFF, 0x4000, 0x8000): M0 is only a window descriptor, and ROCm/HIP never grants a kernel a GDS allocation (no KFD GDS-allocation ioctl; `gds_segment_byte_size` metadata does not request one). Repeated faults wedged the GPU/driver until reboot.
+- **GWS** is separate: LLVM compiles cooperative groups `this_grid().sync()` to `ds_gws_barrier v0 gds` and exposes `__builtin_amdgcn_ds_gws_{init,barrier,sema_p,sema_v,sema_br,sema_release_all}`, but on this Windows ROCm 10 stack `hipDeviceAttributeCooperativeLaunch = 0` and `CooperativeMultiDeviceLaunch = 0`, and Windows ROCm exposes no `AMDKFD_IOC_ALLOC_QUEUE_GWS`. No GWS queue allocation path exists; unallocated GWS instructions are unsafe.
+
+`kernels/gds_probe.hip` and `tests/gds_probe.py` are kept only as a negative-result reproducer and **must not be run**. Cross-WGP coordination remains global-memory atomics/L2 (Stream-K v5/v7 are the safe direction).
+
+---
+
+## Limitations and ceiling analysis
+
+- **Issue-slot ceiling:** with the 8×8 lane tile the inherent floor is 64 `ds_read_b128` + waits + loop + staging + barrier per 1,024 dots ≈ 1,150 instructions → ~89% static dot fraction; the realistic full-chip ceiling is ~80–85 TOPS, so 90+ TOPS is not reachable on gfx1031 (single issue slot, no DPP on `V_DOT8`, VGPR granule caps larger accumulator tiles). Current c8 achieves 80.9–81.0 TOPS (81.5% of the theoretical 99.29 TOPS peak) on 3072³/4096³.
+- **No GDS/GWS** on this Windows ROCm 10 stack; cross-WGP reductions require global-memory partials + a combine kernel.
+- **Split-K / Stream-K** only win on specific wave-quantized shapes and are not in the production dispatch.
+- **FP16** is ~1.44× behind rocBLAS on large squares (14.76 vs 21.30 TFLOPS) due to higher non-dot issue overhead; use rocBLAS for dense fp16 prefill.
+- **DRAM-resident streaming** (>96 MiB) could not be validated on this host because every working set >96 MiB collapses to ~20–25 GB/s even in PyTorch.
+- **No cache hardware counters** on gfx10; Infinity-Cache claims rest on throughput inference and working-set sweeps.
+- **Windows-only build scripts** target `C:\Rocm10` and Blood 0.0.25; thread/trap runtime hooks are Blood-generated.
+
+Previous candidates for future work: W4A16 fused dequant (dot2 FP16 peak 24.8 TFLOPS, ~13–17 TFLOPS achievable), real transformer prefill/decode shapes (M=128–512, N/K 4096/5120/11008/13824/14336), decode GEMV memory-level parallelism (165–238 GB/s vs 384 GB/s DRAM), and a narrow shape-gated Stream-K dispatch (e.g. `T` just above a 60-block multiple with high K) rather than replacing c8.
+
+**Next engine specification:** [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) defines the weight-only INT4 × FP16 path (pair-interleaved packed layout, group scales/zero points, fused in-kernel dequant via `v_lop3_b32` + `v_pk_add_f16` + `v_pk_mul_f16`, `v_dot2_f32_f16` accumulation, 64×64 prefill GEMM, MT GEMV, numerical tolerances, benchmark matrix and acceptance criteria).
+
+---
+
+## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `kernels/gemm.hip` | Main kernels: f16/i16/i8/i4 64×64×64B tiles, i4 coop1, 4 decode GEMV kernels, i4 8×8/8×4 dispatch, **i4 fast 8-wave c8 cluster (`gemm_nt_i4_c8_kernel`)** |
+| `package.blood` | Blood package manifest (cdylib, C sources, FFI symbol prefixes) |
+| `src/lib.blood` | C ABI exports, validation, byte sizes, grid/swizzle planning, host/device APIs, INT4 dispatch |
+| `src/scmu.blood` | `MatrixUnit` SCMU struct + `matrix_unit_*` C ABI + scheduler hint |
+| `src/bridge.blood` | `extern service Bridge` declarations |
+| `src/hip_bridge.c` | Runtime-loaded HIP bridge (alloc/copy/load/launch/events/errors), kernel ids 0–11 |
+| `src/kernel_blob.blood` | Generated embedded gfx1031 HSA code object (223,632 B, 12 kernels) |
+| `kernels/gemm.hip` | Production kernels: f16/i16/i8/i4 64×64, i4 coop1, 4 decode GEMV kernels, i4 8×8/8×4 fallbacks, **production i4 c8 cluster** |
 | `kernels/i4_variants.hip` | Isolated INT4 experiments: generic control, stride64, 8x4, 4x1, 1x4, 8x8 |
 | `kernels/i4_w64.hip` | Isolated wave64 INT4 variant (`-mwavefrontsize64`) |
 | `kernels/i4_v2.hip` | Isolated 8×8 follow-ups: stride sweeps, 2×2 waves, split-A, unroll 1/2, BK256, 4×16/16×4, cluster8, pk permutation |
-| `kernels/i4_v3.hip` | Isolated SCMU v3 fast-path prototypes: fast 8×8 (unroll16/o2/lb5/DLC), fast c8 variants |
-| `kernels/i4_v4.hip` | Isolated 8×16 128-acc prototype (stride-128 remap and stride-132 staging, unroll 1/2/4; rejected) |
-| `kernels/i4_v5.hip` | Isolated split-K prototype: K-slice c8 kernel + int4 combine kernel |
-| `kernels/i4_v6.hip` | Isolated supercluster tile-order experiment: `gemm_nt_i4_sc_kernel` (CM×CN adjacent-tile clusters) |
-| `kernels/i4_v7.hip` | Isolated persistent Stream-K prototype: ≤60-worker K-slice kernel + deterministic-slot combine kernel (mixed result, not integrated) |
-| `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (DO NOT RUN on gfx1031: faults/hangs) |
-| `src/lib.blood` | C ABI exports, validation, grid/swizzle planning, host & device APIs |
-| `src/scmu.blood` | `MatrixUnit` SCMU struct + `matrix_unit_*` C ABI + scheduler hint |
-| `src/bridge.blood` | `extern service Bridge` declarations |
-| `src/hip_bridge.c` | Runtime-loaded HIP bridge (alloc/copy/load/launch/events/errors) |
-| `src/kernel_blob.blood` | Generated embedded gfx1031 HSA code object (223,632 B, 12 kernels) |
+| `kernels/i4_v3.hip` | Isolated SCMU v3 fast-path prototypes: fast 8×8, fast c8 variants, DLC experiments |
+| `kernels/i4_v4.hip` | Isolated 8×16 128-acc prototype (rejected) |
+| `kernels/i4_v5.hip` | Isolated split-K prototype: K-slice c8 + int4 combine kernel |
+| `kernels/i4_v6.hip` | Isolated supercluster tile-order experiment |
+| `kernels/i4_v7.hip` | Isolated persistent Stream-K prototype (mixed result, not integrated) |
+| `kernels/gds_probe.hip`, `tests/gds_probe.py` | GDS negative-result reproducer (**DO NOT RUN** on gfx1031: faults/hangs) |
 | `tools/build_kernels.ps1` | Production kernel compile + assembly report + blob generation (no experiments) |
-| `tools/build_i4_experiments.ps1` | Isolated experiment builds: i4_variants, i4_w64, i4_v2, i4_v3, i4_v4, i4_v5, i4_v5_ssa, i4_v6, i4_v7 (not embedded) |
+| `tools/build_i4_experiments.ps1` | Isolated experiment builds (not embedded) |
 | `tools/bench_kernels.py` | Standalone hsaco harness used during kernel development |
 | `tests/test_dll.py` | Correctness + benchmark suite through `bloodplugs.dll` |
 | `tests/scmu_experiment.py` | SCMU API validation + one-vs-multi accumulator group experiment |
-| `tests/i4_experiments.py` | Isolated i4 variant benchmarks (correctness, TOPS median+variability, VGPR/LDS/occupancy) |
-| `tests/i4_v2_experiments.py` | SCMU v2 8×8 follow-ups + swizzle sweep (HIP events, exactness, resources) |
-| `tests/i4_cluster_probe.py` | Interleaved swizzle vs 8-wave cluster probe |
-| `tests/i4_pk_probe.py` | kp-plane permutation probe (neutral result) |
-| `tests/i4_v3_probe.py`, `tests/i4_v3_probe2.py` | SCMU v3 fast-path, skip-cache-invalidations and swizzle sweeps |
-| `tests/i4_dispatch_probe.py` | c8 vs 8×4 vs base shape threshold probe |
-| `tests/i4_small_dispatch_probe.py` | 11-round small-shape boundary probe (embedded kernels) |
-| `tests/i4_v4_probe.py` | 8×16 vs c8 exactness + round-robin probe |
-| `tests/i4_v5_splitk_probe.py` | Split-K exactness + split-3/5 probe vs c8 |
-| `tests/i4_v6_supercluster_probe.py` | Supercluster cluster-geometry exactness + round-robin probe vs c8 |
-| `tests/i4_v7_streamk_probe.py` | Persistent Stream-K exactness (strict/ragged/small-W) + round-robin timing vs c8 and split-3 |
-| `tests/i4_canonical_bench.py` | Canonical INT4 benchmark through bloodplugs.dll (5×15, median+range) |
-| `docs/SHERLOCK-REPORT.md` | Performance investigation report (baseline → changes → evidence, incl. §8 SCMU v3) |
-| `docs/i4-*.txt` | Raw experiment logs (i4-experiments, i4-v2, cluster, pk, v3 probes, dispatch) |
+| `tests/i4_canonical_bench.py` | Canonical INT4 benchmark (5×15, exactness gate) |
+| `tests/i4_*.py` | Isolated experiment probes (variants, v2–v7, dispatch threshold, cluster, pk) |
+| `docs/SHERLOCK-REPORT.md` | Full performance investigation report (baseline → changes → evidence, §1–§8.10) |
 | `docs/DEBATE.md` | Two-subagent debate synthesis and adjudication |
-| `build/` | Generated DLL, header, import lib, hsaco, assembly |
+| `docs/W4A16-SPEC.md` | W4A16 (weight-only INT4 × FP16) engineering specification and acceptance criteria |
+| `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
+| `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |
+
+### Documentation and raw logs
+
+- [`docs/SHERLOCK-REPORT.md`](docs/SHERLOCK-REPORT.md) — full bottleneck analysis, root causes, instrumentation traps, vendor comparison, SCMU experiments (§8.1–8.10).
+- [`docs/W4A16-SPEC.md`](docs/W4A16-SPEC.md) — engineering specification for the weight-only INT4 × FP16 path (data layout, kernel architecture, RDNA2 instruction mapping, numerics, benchmark shapes, acceptance criteria).
+- [`docs/i4-canonical-bench-output.txt`](docs/i4-canonical-bench-output.txt) — canonical INT4 scores.
+- [`docs/test-dll-output.txt`](docs/test-dll-output.txt) — full DLL correctness + multi-precision benchmark suite.
+- [`docs/scmu-experiment-output.txt`](docs/scmu-experiment-output.txt) — accumulator-group experiment.
+- [`docs/i4-experiments-output.txt`](docs/i4-experiments-output.txt) — isolated variant table (A/B/C/E/8×8/wave64).
+- [`docs/i4-v2-experiments-output.txt`](docs/i4-v2-experiments-output.txt), [`docs/i4-cluster-probe-output.txt`](docs/i4-cluster-probe-output.txt), [`docs/i4-pk-probe-output.txt`](docs/i4-pk-probe-output.txt) — v2 follow-ups, cluster and bank-model probes.
+- [`docs/i4-v3-probe-output.txt`](docs/i4-v3-probe-output.txt), [`docs/i4-v3-probe2-output.txt`](docs/i4-v3-probe2-output.txt), [`docs/i4-dispatch-probe-output.txt`](docs/i4-dispatch-probe-output.txt), [`docs/i4-small-dispatch-probe-output.txt`](docs/i4-small-dispatch-probe-output.txt) — SCMU v3, cache hints, swizzle and dispatch threshold.
+- [`docs/i4-v4-probe-output.txt`](docs/i4-v4-probe-output.txt), [`docs/i4-v5-splitk-probe-output.txt`](docs/i4-v5-splitk-probe-output.txt), [`docs/i4-v5-splitk-sweep-output.txt`](docs/i4-v5-splitk-sweep-output.txt), [`docs/i4-v6-supercluster-probe-output.txt`](docs/i4-v6-supercluster-probe-output.txt), [`docs/i4-v7-streamk-probe-output.txt`](docs/i4-v7-streamk-probe-output.txt) — v4–v7 experiment logs.
