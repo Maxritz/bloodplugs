@@ -89,7 +89,15 @@ Representative results (mode 1 symmetric unless noted; `flags = mode | (4 if row
 | 8×512×4096 | 1 | allow-exp | 12 GEMM | 1 | fallback | 0.0 | 0 | no exact profile; production policy fallback |
 | 8×512×4096 | 5 | allow-exp | — | — | rc=-1 | — | 0 | no exact measured row candidate; fallback rejects row-major M≥5 |
 
-Key layout observation: **the planner is layout-aware, not just shape-aware.** At M=8 transposed metadata it selects chunk1024 transposed (`0.1226 ms`) rather than chunk256 (`0.0949 ms` row), because chunk256 transposed was never measured and the planner never extrapolates or silently converts metadata. All 31 unique `(shape, flags)` groups in the 66-record profile set were checked: the planner returns an exact candidate at least as fast as every measured record in the group and capability-valid for every chosen kernel.
+Key layout observation: **the planner is layout-aware, not just shape-aware.** At M=8 transposed metadata it selects chunk1024 transposed (`0.1226 ms`) rather than chunk256 (`0.0949 ms` row), because chunk256 transposed was never measured and the planner never extrapolates or silently converts metadata. All 102 unique `(shape, flags)` groups in the 489-record embedded profile set (66 canonical synthetic + 423 real-model transformer records) were checked: the planner returns an exact candidate at least as fast as every measured record in the group and capability-valid for every chosen kernel.
+
+### 2.1 Real-model transformer calibration (Llama-3.2-1B, 4K/8K)
+
+Formal real-model validation (`docs/W4A16-TRANSFORMER-VALIDATION.md`) tested 90 workloads (5 projections × M=1,2,4,8,128,512,2048,4096,8192 × 2 layouts) with real layer-0 weights:
+
+- **Before calibration (66-record store):** only 1/60 valid workloads had an exact shape match; 59/60 were recorded **unmeasured** (`predicted_ms=null`, policy fallback), 30 row-major M≥5 rejected. No extrapolation.
+- **After calibration (adding 423 raw-sample records via the harness-emitted profile document):** allow-experimental predicted **90/90** workloads exactly, median `E_prediction` **0.67%**, max **37.6%** (decode noise outlier), selected fastest **86/90**, within 1% **88/90**, max selected/fastest **1.101×**; prefill **50/50** fastest, median error 0.31%. Embedded-only: 60/60 exact, median 0.93%, max selected/fastest 3.72× (production GEMV vs chunk1024 on row-major M=4 Down).
+- **Decisions:** M=1 GEMV k13 everywhere; M=2–8 decode chunk kernels win most projections; M=128–8192 transposed production k12 64×64 GEMM wins all projections; row-major prefill executes only experimental k19 and is slower than transposed k12. Unknown shapes (e.g., M=16 on Llama shapes) still correctly return unmeasured/fallback.
 
 ---
 
@@ -97,7 +105,7 @@ Key layout observation: **the planner is layout-aware, not just shape-aware.** A
 
 - **Production dispatch is unchanged.** `bloodplugs_w4a16_select_kernel(8,4096,4096,32,1)` still returns `12` (GEMM); `(…,flags=5)` still returns `-1`; `launch_w4a16` and the embedded blobs (`src/kernel_blob.blood`, `src/w4a16_blob.blood`) are untouched. The planner currently exposes the recommended candidate (including isolated experimental winners with `embedded=0`) and predicted latency.
 - **Promotion is a separate approved change.** Before production can execute a planner recommendation with `embedded=0`, the winning kernel must be added to an embedded module, given a bridge kernel id/launch path, validated through the C ABI, and the production selector updated with explicit approval. Until then, callers using embedded-only policy get today's production behavior (plus measured predictions where profiles exist).
-- **Planner limits:** exact shape/flags matching only (no interpolation/extrapolation), W4A16 only, one device profile (`gfx1031`) in the current store, and summary-only historical profiles (variance is carried but selection ranks median; ties break on variance then kernel id). Extending to INT4/FP16 and transformer projection shapes is subsequent work.
+- **Planner limits:** exact shape/flags matching only (no interpolation/extrapolation), W4A16 only, one device profile (`gfx1031`) in the current store; selection ranks median (ties break on variance then kernel id). The real-model validation shows this is a calibrated exact-shape lookup, not a generalizing cost model: median error <1% on measured shapes, with run-to-run variance outliers up to 37.6% and four close decode selection misses (worst 1.10×). Extending to INT4/FP16 and a predictive cost model for unseen shapes is subsequent work.
 
 ---
 
@@ -108,6 +116,6 @@ Key layout observation: **the planner is layout-aware, not just shape-aware.** A
 - 20 embedded-only cases against `bloodplugs_w4a16_select_kernel` (same return code or same kernel id; exact vs fallback prediction).
 - 20 policy-decision cases with expected kernel id, predicted latency, match kind, embedded flag and considered count, including mode 0/1/2 and both metadata layouts.
 - 8 invalid-argument rejections (M=0, N=0, K=16/48, group=16, flags=8, mode=3, policy=2).
-- All 31 unique `(shape, flags)` groups across the 66 embedded profiles: planner returns an exact candidate no slower than any measured profile in the group, capability-valid for the chosen kernel, and consistent with the requested metadata layout.
+- All 102 unique `(shape, flags)` groups across the 489 embedded profiles: planner returns an exact candidate no slower than any measured profile in the group, capability-valid for the chosen kernel, and consistent with the requested metadata layout.
 - Production selector spot checks (M=8 transposed → 12; row-major M≥5 → -1; etc.).
 - Blood-native planner tests in `src/planner.blood` (`blood test` runs 15 tests total).

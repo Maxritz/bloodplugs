@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 # Original packaged archive
 bloodplugs.zip
+llama.cpp-master/
+llama.cpp-master.zip

@@ -206,11 +206,14 @@ def main() -> int:
         print(f"  reject {label}: rc={rc} {'OK' if good else 'FAIL'}")
     ok &= dec_ok
 
-    # 4. Every profile record is eligible under ALLOW and the planner picks an
-    #    exact profile at least as fast as that record; independent Python check.
-    print("\n-- all 66 embedded profiles vs planner --")
-    doc = json.loads((ROOT / "profiles" / "gfx1031-w4a16.json").read_text(encoding="utf-8"))
-    records = doc["measurements"]
+    # 4. Every embedded profile record is eligible under ALLOW and the planner
+    #    picks an exact profile at least as fast as that record; independent check.
+    print("\n-- all embedded profiles vs planner --")
+    records = []
+    for name in ("gfx1031-w4a16.json", "gfx1031-w4a16-transformer.json"):
+        doc = json.loads((ROOT / "profiles" / name).read_text(encoding="utf-8"))
+        records.extend(doc["measurements"])
+    print(f"  loaded {len(records)} profile records from 2 documents")
     groups = {}
     for ms in records:
         key = (ms["shape"]["m"], ms["shape"]["n"], ms["shape"]["k"], ms["layout"]["flags"])

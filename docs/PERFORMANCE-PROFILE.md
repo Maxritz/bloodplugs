@@ -2,7 +2,7 @@
 
 **Schema:** [`docs/performance-profile.schema.json`](performance-profile.schema.json) (JSON Schema Draft 2020-12).
 **Validator:** [`tools/validate_profile.py`](../tools/validate_profile.py) — `python tools/validate_profile.py <profile.json>`.
-**Canonical W4A16 dataset:** [`profiles/gfx1031-w4a16.json`](../profiles/gfx1031-w4a16.json) (66 measured records, embedded into `bloodplugs.dll` via generated `src/profile_store.blood`).
+**Canonical datasets:** [`profiles/gfx1031-w4a16.json`](../profiles/gfx1031-w4a16.json) (66 synthetic-probe records) + [`profiles/gfx1031-w4a16-transformer.json`](../profiles/gfx1031-w4a16-transformer.json) (423 raw-sample real Llama-3.2-1B layer-0 transformer records emitted by the validation harness) → **489 records embedded** into `bloodplugs.dll` via generated `src/profile_store.blood`.
 **Seed example:** [`docs/performance-profile.example.json`](performance-profile.example.json) (3 real W4A16 log records).
 **Related:** static capability declarations live in [`docs/KERNEL-REGISTRY.md`](KERNEL-REGISTRY.md); the planner consuming both is [`docs/SCMU-PLANNER.md`](SCMU-PLANNER.md).
 
@@ -183,7 +183,9 @@ The canonical W4A16 profile set is [`profiles/gfx1031-w4a16.json`](../profiles/g
 
 Curated exclusions (still in the raw logs): the 8×4096² W4A16 GEMM outlier from the Phase-3 decode table (`0.4568 ms`, superseded by the chunk round-robin `0.2212 ms`), duplicate W4A16 GEMM small-M rows from the Phase-3 log (superseded by the small-M probe), duplicate mode-1 rows from the small-M mode comparison (the M sweep is canonical), and GEMV transposed-metadata timings lacking recorded variance. Phases/timestamps/provenance are kept per record; all imported records are `summary_only` because historical logs did not store raw per-burst arrays.
 
-**Generated Blood store:** `tools/build_profile_store.py` reads the JSON (after schema + live DLL registry validation) and writes `src/profile_store.blood`; `--check` verifies the generated file is current. The hand-written `src/profiles.blood` exposes:
+**Transformer dataset (schema v1, 423 records):** `profiles/gfx1031-w4a16-transformer.json` is emitted automatically by `tests/w4a16_transformer_bench.py --phase calibrate` from real Llama-3.2-1B-Instruct layer-0 weights and representative activations (5 projections × M={1,2,4,8,128,512,2048,4096,8192} × 2 metadata layouts, every capability-valid W4A16 kernel = 423 records; all `distribution=raw_samples` with 9 burst samples, kernel-build SHA-256, model provenance and exactness results). It is consumed directly by `tools/validate_profile.py` and `tools/build_profile_store.py` with no manual transfer; see [`docs/W4A16-TRANSFORMER-VALIDATION.md`](W4A16-TRANSFORMER-VALIDATION.md).
+
+**Generated Blood store:** `tools/build_profile_store.py` reads one or more JSON documents (after schema + live DLL registry validation), checks profile ids are unique across inputs, and writes `src/profile_store.blood` using 32-profile dispatch chunks (required by the Blood compiler's resolve-depth limit); `--check` verifies the generated file is current. Default inputs are `profiles/gfx1031-w4a16.json` + `profiles/gfx1031-w4a16-transformer.json`. The hand-written `src/profiles.blood` exposes:
 
 ```c
 typedef struct bloodplugs_PerformanceProfile {
@@ -196,7 +198,7 @@ typedef struct bloodplugs_PerformanceProfile {
     uint32_t correctness_checks, sample_count, distribution, passed, deterministic;
 } bloodplugs_PerformanceProfile;                 /* sizeof == 152, alignof == 8 */
 
-uint64_t bloodplugs_profile_count(void);                                  /* 66 */
+uint64_t bloodplugs_profile_count(void);                                  /* 489 (66 canonical + 423 transformer) */
 int32_t  bloodplugs_profile_get(uint64_t index, bloodplugs_PerformanceProfile *out); /* 0 or -1 */
 uint64_t bloodplugs_profile_id(uint64_t index, uint8_t *out, size_t out_len); /* bytes written; 0 if invalid/empty */
 uint64_t bloodplugs_profile_samples_copy(uint64_t index, double *out, size_t out_len); /* samples copied; 0 if summary_only */
@@ -207,11 +209,11 @@ Field conventions: `quant_mode` is 0/1/2 for W4A16 and `3` (`PROFILE_QUANT_NONE`
 Workflow when profiles change:
 
 ```powershell
-python tools\validate_profile.py profiles\gfx1031-w4a16.json
-python tools\build_profile_store.py profiles\gfx1031-w4a16.json -o src\profile_store.blood
+python tools\validate_profile.py profiles\gfx1031-w4a16.json profiles\gfx1031-w4a16-transformer.json
+python tools\build_profile_store.py profiles\gfx1031-w4a16.json profiles\gfx1031-w4a16-transformer.json -o src\profile_store.blood
 # rebuild the DLL so the embedded data is current
 blood build bloodplugs --release --emit cdylib --emit-header build\bloodplugs.h -o build\bloodplugs.dll
-python tools\build_profile_store.py --check profiles\gfx1031-w4a16.json
+python tools\build_profile_store.py --check
 ```
 
 ## 5. Validation and example
@@ -221,9 +223,11 @@ python tools\validate_profile.py docs\performance-profile.example.json
 # docs/performance-profile.example.json: PASS (3 measurements; schema + registry cross-check)
 python tools\validate_profile.py profiles\gfx1031-w4a16.json
 # profiles/gfx1031-w4a16.json: PASS (66 measurements; schema + registry cross-check)
+python tools\validate_profile.py profiles\gfx1031-w4a16-transformer.json
+# profiles/gfx1031-w4a16-transformer.json: PASS (423 measurements; schema + registry cross-check)
 ```
 
-`tests/test_registry_profile.py` validates the example and the 66-record dataset, checks 20 negative mutations (duplicate id, wrong kernel name/id, unsupported shape, metadata/flags mismatch, wrong arithmetic, resource/occupancy/dynamic-LDS mismatches, tflops/tokens throughput mismatch, missing raw samples/variance, failed correctness, non-determinism, missing provenance, bad SHA-256, empty measurements, wrong schema version) plus raw-sample acceptance and stale-median rejection, and compares every embedded `bloodplugs_PerformanceProfile` field and id with the JSON. Log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt).
+`tests/test_registry_profile.py` validates the example and both datasets (66 + 423 = 489), checks 20 negative mutations (duplicate id, wrong kernel name/id, unsupported shape, metadata/flags mismatch, wrong arithmetic, resource/occupancy/dynamic-LDS mismatches, tflops/tokens throughput mismatch, missing raw samples/variance, failed correctness, non-determinism, missing provenance, bad SHA-256, empty measurements, wrong schema version) plus raw-sample acceptance and stale-median rejection, copies raw samples through the C ABI, and compares every embedded `bloodplugs_PerformanceProfile` field and id with the JSON. Log: [`docs/registry-profile-test-output.txt`](registry-profile-test-output.txt). `tests/test_transformer_validation.py` independently rechecks the transformer report arithmetic and summary statistics (`docs/transformer-validation-test-output.txt`).
 
 Python API for tests/tools:
 

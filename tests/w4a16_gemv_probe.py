@@ -86,10 +86,18 @@ def launch_f16_gemv(mod, m, n, k, x, w, y):
 
 
 def launch_w4_gemm(mod, m, n, k, gm, flags, a, w, sc, zr, c):
+    # 2-D grid (N tiles x M tiles); launch_args() is 1-D only (gy=1), which is
+    # fine for GEMV but silently covered only the first 64 rows of the 64x64
+    # GEMM for M > 64. Existing M=8 chunk probes had gy=1, so their numbers are
+    # unaffected.
     gx, gy = (n + 63) // 64, (m + 63) // 64
     vals = [ptr_arg(a), ptr_arg(w), ptr_arg(sc), ptr_arg(zr), ptr_arg(c),
             m, n, k, gm, flags]
-    launch_args(mod.fn("gemm_nt_w4a16_kernel"), gx, 128, 0, vals)
+    holders = [ctypes.c_uint64(v) if isinstance(v, int) else v for v in vals]
+    arr = (ctypes.c_void_p * len(holders))(*[ctypes.cast(ctypes.byref(h), ctypes.c_void_p) for h in holders])
+    H.ck("launch gemm_nt_w4a16_kernel", hip.hipModuleLaunchKernel(
+        mod.fn("gemm_nt_w4a16_kernel"), gx, gy, 1, 128, 1, 1, 0, None,
+        ctypes.cast(arr, ctypes.c_void_p), None))
 
 
 def launch_f16_gemm(mod, m, n, k, gm, a, w, c):

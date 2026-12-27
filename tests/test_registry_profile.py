@@ -312,17 +312,20 @@ def check_profile_store() -> bool:
     print("\n== embedded performance-profile store (C ABI, no bloodplugs_init) ==")
     ok = True
     ok &= ctypes.sizeof(PerformanceProfile) == 152
-    path = ROOT / "profiles" / "gfx1031-w4a16.json"
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    records = doc["measurements"]
-    errors, warnings = VP.validate_document(doc)
-    print(f"  profiles/gfx1031-w4a16.json: {'PASS' if not errors else 'FAIL'} ({len(records)} measurements, {len(warnings)} warnings)")
-    for e in errors[:5]:
-        print("   ", e)
-    ok &= not errors and not warnings
+    paths = [ROOT / "profiles" / "gfx1031-w4a16.json", ROOT / "profiles" / "gfx1031-w4a16-transformer.json"]
+    records = []
+    for path in paths:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc_records = doc["measurements"]
+        errors, warnings = VP.validate_document(doc)
+        print(f"  profiles/{path.name}: {'PASS' if not errors else 'FAIL'} ({len(doc_records)} measurements, {len(warnings)} warnings)")
+        for e in errors[:5]:
+            print("   ", e)
+        ok &= not errors and not warnings
+        records.extend(doc_records)
     count = int(lib.bloodplugs_profile_count())
-    ok &= count == len(records) == 66
-    print(f"  embedded count={count} json={len(records)}: {count == len(records)}")
+    ok &= count == len(records) == 489
+    print(f"  embedded count={count} json={len(records)} (66 canonical + 423 transformer): {count == len(records) == 489}")
     seen = set()
     bad = 0
     for idx, ms in enumerate(records):
@@ -382,8 +385,11 @@ def check_profile_store() -> bool:
         pp = PerformanceProfile()
         assert lib.bloodplugs_profile_get(idx, ctypes.byref(pp)) == 0
         by_kernel[pp.kernel_id] = by_kernel.get(pp.kernel_id, 0) + 1
+    expected_by_kernel = {}
+    for ms in records:
+        expected_by_kernel[ms["kernel_id"]] = expected_by_kernel.get(ms["kernel_id"], 0) + 1
     print("  profiles per kernel id:", dict(sorted(by_kernel.items())))
-    ok &= by_kernel == {12: 20, 13: 7, 14: 3, 15: 3, 16: 6, 17: 3, 18: 12, 19: 12}
+    ok &= by_kernel == expected_by_kernel
 
     def find_pid(pid: str) -> PerformanceProfile:
         for idx in range(count):
@@ -410,7 +416,7 @@ def check_profile_store() -> bool:
     ok &= spot
     print(f"  baseline spot checks (4096^3 GEMM, 1x4096^2 GEMV, M=4 GEMV, chunk256, 16x64): {'PASS' if spot else 'FAIL'}")
 
-    # Out-of-range and raw-sample behavior (all imported profiles are summary_only).
+    # Out-of-range, truncation and raw samples (canonical seed = summary_only; transformer = raw_samples).
     pp = PerformanceProfile()
     rc_bad = int(lib.bloodplugs_profile_get(count, ctypes.byref(pp)))
     n_bad = int(lib.bloodplugs_profile_id(count, ctypes.create_string_buffer(16), 16))
@@ -419,14 +425,24 @@ def check_profile_store() -> bool:
     samples = (ctypes.c_double * 4)()
     n_samp = int(lib.bloodplugs_profile_samples_copy(0, samples, 4))
     n_samp_bad = int(lib.bloodplugs_profile_samples_copy(count, samples, 4))
-    edge = rc_bad == -1 and n_bad == 0 and n_trunc == 10 and n_samp == 0 and n_samp_bad == 0
+    # first transformer record (index 66) has 9 raw burst samples
+    raw_samples = (ctypes.c_double * 16)()
+    n_raw = int(lib.bloodplugs_profile_samples_copy(66, raw_samples, 16))
+    first_trans = records[66]
+    want_raw = first_trans["timing"]["samples_ms"]
+    raw_ok = (n_raw == 9 and len(want_raw) == 9 and
+              all(abs(raw_samples[i] - want_raw[i]) <= 1e-12 * max(1.0, abs(want_raw[i])) for i in range(9)))
+    pp66 = PerformanceProfile()
+    assert lib.bloodplugs_profile_get(66, ctypes.byref(pp66)) == 0
+    raw_ok &= pp66.sample_count == 9 and pp66.distribution == 1
+    edge = (rc_bad == -1 and n_bad == 0 and n_trunc == 10 and n_samp == 0 and n_samp_bad == 0 and raw_ok)
     ok &= edge
-    print(f"  out-of-range/truncation/samples-copy edge cases: {'PASS' if edge else 'FAIL'}")
+    print(f"  out-of-range/truncation/raw-samples-copy edge cases: {'PASS' if edge else 'FAIL'} (raw samples copied={n_raw})")
 
-    # Generated Blood store must be current with the JSON document.
+    # Generated Blood store must be current with both JSON documents.
     import subprocess
     res = subprocess.run([sys.executable, str(ROOT / "tools" / "build_profile_store.py"), "--check",
-                          str(path)], capture_output=True, text=True, cwd=str(ROOT))
+                          str(paths[0]), str(paths[1])], capture_output=True, text=True, cwd=str(ROOT))
     fresh = res.returncode == 0
     print(f"  src/profile_store.blood matches generator --check: {'PASS' if fresh else 'FAIL'} {res.stdout.strip()}")
     if not fresh:

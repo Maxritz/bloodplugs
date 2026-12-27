@@ -1,0 +1,1489 @@
+====================================================================================================
+W4A16 transformer projection validation | phase=calibrate | 2026-12-27T17:51:29Z
+toolchain: {'rocm': '10', 'hip_runtime': 'amdhip64_7.dll', 'compiler': 'AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git e2b7ad2840465f35a241a36cf40b197f05db25be)', 'compiler_flags': ['--offload-arch=gfx1031', '-O3', '-mllvm -amdgpu-skip-cache-invalidations']}
+DLL: C:\Users\rr\Desktop\sources\bloodplugs\build\bloodplugs.dll profiles=66 git=5bae538
+production selector unchanged check: select(8,4096,4096,1)=12 select(8,4096,4096,5)=-1
+loaded modules: w4a16_gfx1031.hsaco, w4a16_chunk_gfx1031.hsaco, w4a16_smallm_gfx1031.hsaco
+kernel build: w4a16_gfx1031.hsaco bytes=53904 sha256=fa3d8946aef25a2cc11f6c30758c71d92fec6dd7708e0c902e7a2056e031ee29
+kernel build: w4a16_chunk_gfx1031.hsaco bytes=151384 sha256=05aba73df7f1e24d182c45bc4e8f25587a2ef8d25ab3aaa53a7a0f7686ea9e4a
+kernel build: w4a16_smallm_gfx1031.hsaco bytes=52328 sha256=90073613b7baf2599a7957a32012c8a794d8a4384e18855547293b12679e230f
+model: Llama 3.2 1B Instruct (llama, 16 blocks, hidden=2048, ffn=8192, layer=0)
+model file: D:\Llama-3.2-1B-Instruct-Q8_0.gguf size=1321083008 sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+activations: actual token_embd.weight rows 0..32767 (Q8_0 dequantised), row-wise RMSNorm with blk.0.attn_norm.weight (eps=1e-05), cast to FP16; K=8192 projections flatten 4 consecutive normalised token rows per output row
+projection qkv     : N= 3072 K= 2048 weights=6,291,456 W4 quant RMS rel=1.032e-01 (vs FP32 dequantised Q8_0 weights)
+projection attn_out: N= 2048 K= 2048 weights=4,194,304 W4 quant RMS rel=1.011e-01 (vs FP32 dequantised Q8_0 weights)
+projection gate    : N= 8192 K= 2048 weights=16,777,216 W4 quant RMS rel=9.861e-02 (vs FP32 dequantised Q8_0 weights)
+projection up      : N= 8192 K= 2048 weights=16,777,216 W4 quant RMS rel=9.819e-02 (vs FP32 dequantised Q8_0 weights)
+projection down    : N= 2048 K= 8192 weights=16,777,216 W4 quant RMS rel=9.986e-02 (vs FP32 dequantised Q8_0 weights)
+model prep done in 11.6s
+[calibrate] qkv-m1-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0656 ms
+    k12 w4gemm-64x64    0.1139 ms var= 48.0% TF=   0.11 err=1.18e-05 rms=4.53e-07 PASS
+    k13 w4gemv          0.0656 ms var= 38.3% TF=   0.19 err=9.78e-07 rms=4.87e-08 PASS
+    k14 chunk256        0.0703 ms var= 78.1% TF=   0.18 err=9.70e-07 rms=5.09e-08 PASS
+    k15 chunk512        0.0722 ms var= 47.6% TF=   0.17 err=9.70e-07 rms=4.82e-08 PASS
+    k16 chunk1024       0.0919 ms var= 29.6% TF=   0.14 err=9.78e-07 rms=4.87e-08 PASS
+    k17 chunk2048       0.0840 ms var= 50.4% TF=   0.15 err=1.32e-06 rms=5.34e-08 PASS
+    k18 smallm-16x64    0.1083 ms var= 31.8% TF=   0.12 err=1.18e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1158 ms var= 19.5% TF=   0.11 err=1.18e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0656 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0656 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m1-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0382 ms
+    k13 w4gemv          0.0382 ms var=  2.6% TF=   0.33 err=9.78e-07 rms=4.87e-08 PASS
+    k14 chunk256        0.0549 ms var=  9.6% TF=   0.23 err=9.70e-07 rms=5.09e-08 PASS
+    k15 chunk512        0.0540 ms var=  6.1% TF=   0.23 err=9.70e-07 rms=4.82e-08 PASS
+    k16 chunk1024       0.0612 ms var= 21.6% TF=   0.21 err=9.78e-07 rms=4.87e-08 PASS
+    k17 chunk2048       0.0709 ms var= 19.0% TF=   0.18 err=1.32e-06 rms=5.34e-08 PASS
+    k18 smallm-16x64    0.0948 ms var= 11.8% TF=   0.13 err=1.18e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1050 ms var= 11.2% TF=   0.12 err=1.18e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0382 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0382 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m2-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0485 ms
+    k12 w4gemm-64x64    0.1089 ms var= 32.2% TF=   0.23 err=1.36e-05 rms=4.47e-07 PASS
+    k13 w4gemv          0.0485 ms var= 67.9% TF=   0.52 err=1.58e-06 rms=5.03e-08 PASS
+    k14 chunk256        0.0550 ms var= 63.7% TF=   0.46 err=9.70e-07 rms=5.03e-08 PASS
+    k15 chunk512        0.0540 ms var= 87.3% TF=   0.47 err=1.08e-06 rms=4.86e-08 PASS
+    k16 chunk1024       0.0742 ms var= 31.0% TF=   0.34 err=1.58e-06 rms=5.03e-08 PASS
+    k17 chunk2048       0.0752 ms var= 21.6% TF=   0.33 err=1.32e-06 rms=5.09e-08 PASS
+    k18 smallm-16x64    0.0963 ms var= 20.3% TF=   0.26 err=1.36e-05 rms=4.47e-07 PASS
+    k19 smallm-32x64    0.1054 ms var= 21.0% TF=   0.24 err=1.36e-05 rms=4.47e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0485 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0485 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m2-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0404 ms
+    k13 w4gemv          0.0404 ms var= 20.0% TF=   0.62 err=1.58e-06 rms=5.03e-08 PASS
+    k14 chunk256        0.0552 ms var=  6.1% TF=   0.46 err=9.70e-07 rms=5.03e-08 PASS
+    k15 chunk512        0.0537 ms var= 53.7% TF=   0.47 err=1.08e-06 rms=4.86e-08 PASS
+    k16 chunk1024       0.0615 ms var= 21.8% TF=   0.41 err=1.58e-06 rms=5.03e-08 PASS
+    k17 chunk2048       0.0720 ms var= 15.5% TF=   0.35 err=1.32e-06 rms=5.09e-08 PASS
+    k18 smallm-16x64    0.0916 ms var=  2.3% TF=   0.27 err=1.36e-05 rms=4.47e-07 PASS
+    k19 smallm-32x64    0.1050 ms var= 12.3% TF=   0.24 err=1.36e-05 rms=4.47e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0404 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0404 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m4-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0584 ms
+    k12 w4gemm-64x64    0.1079 ms var= 28.5% TF=   0.47 err=1.36e-05 rms=4.41e-07 PASS
+    k13 w4gemv          0.0584 ms var= 55.0% TF=   0.86 err=1.58e-06 rms=5.21e-08 PASS
+    k14 chunk256        0.0592 ms var= 66.3% TF=   0.85 err=1.17e-06 rms=5.15e-08 PASS
+    k15 chunk512        0.0591 ms var= 43.3% TF=   0.85 err=1.39e-06 rms=5.03e-08 PASS
+    k16 chunk1024       0.0774 ms var= 27.5% TF=   0.65 err=1.58e-06 rms=5.21e-08 PASS
+    k17 chunk2048       0.0784 ms var= 31.1% TF=   0.64 err=1.40e-06 rms=5.19e-08 PASS
+    k18 smallm-16x64    0.0941 ms var= 20.1% TF=   0.54 err=1.36e-05 rms=4.41e-07 PASS
+    k19 smallm-32x64    0.1040 ms var= 13.1% TF=   0.48 err=1.36e-05 rms=4.41e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0584 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0584 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m4-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0529 ms
+    k13 w4gemv          0.0529 ms var= 29.6% TF=   0.95 err=1.58e-06 rms=5.21e-08 PASS
+    k14 chunk256        0.0583 ms var= 23.8% TF=   0.86 err=1.17e-06 rms=5.15e-08 PASS
+    k15 chunk512        0.0574 ms var=  6.8% TF=   0.88 err=1.39e-06 rms=5.03e-08 PASS
+    k16 chunk1024       0.0657 ms var= 29.9% TF=   0.77 err=1.58e-06 rms=5.21e-08 PASS
+    k17 chunk2048       0.0757 ms var= 29.0% TF=   0.66 err=1.40e-06 rms=5.19e-08 PASS
+    k18 smallm-16x64    0.0930 ms var= 18.1% TF=   0.54 err=1.36e-05 rms=4.41e-07 PASS
+    k19 smallm-32x64    0.1053 ms var= 25.3% TF=   0.48 err=1.36e-05 rms=4.41e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0529 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0529 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m8-n3072-k2048-mode1-transposed: candidates=8 fastest=k15 chunk512 0.0673 ms
+    k12 w4gemm-64x64    0.1129 ms var= 42.2% TF=   0.89 err=1.36e-05 rms=4.53e-07 PASS
+    k13 w4gemv          0.1028 ms var= 39.0% TF=   0.98 err=1.58e-06 rms=5.23e-08 PASS
+    k14 chunk256        0.0707 ms var= 44.0% TF=   1.42 err=1.48e-06 rms=5.27e-08 PASS
+    k15 chunk512        0.0673 ms var= 41.4% TF=   1.50 err=1.56e-06 rms=5.24e-08 PASS
+    k16 chunk1024       0.0851 ms var= 23.3% TF=   1.18 err=1.58e-06 rms=5.23e-08 PASS
+    k17 chunk2048       0.0898 ms var= 19.2% TF=   1.12 err=1.55e-06 rms=5.28e-08 PASS
+    k18 smallm-16x64    0.0970 ms var= 14.0% TF=   1.04 err=1.36e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1068 ms var= 10.5% TF=   0.94 err=1.36e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.1129 ms err=n/a fastest=False ratio=1.677
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.1129 ms err=n/a fastest=False ratio=1.677
+[calibrate] qkv-m8-n3072-k2048-mode1-row_major: candidates=7 fastest=k15 chunk512 0.0651 ms
+    k13 w4gemv          0.0991 ms var=  3.0% TF=   1.02 err=1.58e-06 rms=5.23e-08 PASS
+    k14 chunk256        0.0715 ms var=  6.4% TF=   1.41 err=1.48e-06 rms=5.27e-08 PASS
+    k15 chunk512        0.0651 ms var= 18.6% TF=   1.55 err=1.56e-06 rms=5.24e-08 PASS
+    k16 chunk1024       0.0757 ms var= 16.8% TF=   1.33 err=1.58e-06 rms=5.23e-08 PASS
+    k17 chunk2048       0.0855 ms var=  5.4% TF=   1.18 err=1.55e-06 rms=5.28e-08 PASS
+    k18 smallm-16x64    0.0944 ms var=  6.5% TF=   1.07 err=1.36e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1066 ms var=  5.0% TF=   0.94 err=1.36e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] qkv-m128-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.1672 ms
+    k12 w4gemm-64x64    0.1672 ms var= 53.6% TF=   9.63 err=2.34e-05 rms=4.69e-07 PASS
+    k18 smallm-16x64    0.3087 ms var= 12.0% TF=   5.22 err=2.34e-05 rms=4.69e-07 PASS
+    k19 smallm-32x64    0.2253 ms var= 14.8% TF=   7.15 err=2.34e-05 rms=4.69e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.1672 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.1672 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m128-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.2543 ms
+    k18 smallm-16x64    0.3854 ms var=  3.9% TF=   4.18 err=2.34e-05 rms=4.69e-07 PASS
+    k19 smallm-32x64    0.2543 ms var=  5.8% TF=   6.33 err=2.34e-05 rms=4.69e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] qkv-m512-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.5102 ms
+    k12 w4gemm-64x64    0.5102 ms var=  4.6% TF=  12.63 err=2.35e-05 rms=4.70e-07 PASS
+    k18 smallm-16x64    0.8591 ms var=  2.7% TF=   7.50 err=2.35e-05 rms=4.70e-07 PASS
+    k19 smallm-32x64    0.6135 ms var=  4.0% TF=  10.50 err=2.35e-05 rms=4.70e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.5102 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.5102 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m512-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.7462 ms
+    k18 smallm-16x64    1.1075 ms var=  3.7% TF=   5.82 err=2.35e-05 rms=4.70e-07 PASS
+    k19 smallm-32x64    0.7462 ms var=  3.3% TF=   8.63 err=2.35e-05 rms=4.70e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] qkv-m2048-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.8873 ms
+    k12 w4gemm-64x64    1.8873 ms var=  3.0% TF=  13.65 err=2.36e-05 rms=4.64e-07 PASS
+    k18 smallm-16x64    3.0731 ms var=  4.2% TF=   8.39 err=2.36e-05 rms=4.64e-07 PASS
+    k19 smallm-32x64    2.0751 ms var=  2.1% TF=  12.42 err=2.36e-05 rms=4.64e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=1.8873 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=1.8873 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m2048-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 2.5980 ms
+    k18 smallm-16x64    4.0235 ms var=  2.2% TF=   6.40 err=2.36e-05 rms=4.64e-07 PASS
+    k19 smallm-32x64    2.5980 ms var=  2.3% TF=   9.92 err=2.36e-05 rms=4.64e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] qkv-m4096-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 3.6819 ms
+    k12 w4gemm-64x64    3.6819 ms var=  4.4% TF=  14.00 err=2.36e-05 rms=4.57e-07 PASS
+    k18 smallm-16x64    6.0312 ms var=  4.3% TF=   8.55 err=2.36e-05 rms=4.57e-07 PASS
+    k19 smallm-32x64    4.0647 ms var=  3.1% TF=  12.68 err=2.36e-05 rms=4.57e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=3.6819 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=3.6819 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m4096-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 5.0279 ms
+    k18 smallm-16x64    7.8766 ms var=  1.6% TF=   6.54 err=2.36e-05 rms=4.57e-07 PASS
+    k19 smallm-32x64    5.0279 ms var=  3.3% TF=  10.25 err=2.36e-05 rms=4.57e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] qkv-m8192-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 7.5801 ms
+    k12 w4gemm-64x64    7.5801 ms var=  4.6% TF=  13.60 err=2.36e-05 rms=4.51e-07 PASS
+    k18 smallm-16x64   12.1306 ms var=  3.7% TF=   8.50 err=2.36e-05 rms=4.51e-07 PASS
+    k19 smallm-32x64    8.1753 ms var=  3.5% TF=  12.61 err=2.36e-05 rms=4.51e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=7.5801 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=7.5801 ms err=n/a fastest=True ratio=1.000
+[calibrate] qkv-m8192-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 10.0889 ms
+    k18 smallm-16x64   15.7739 ms var=  0.7% TF=   6.53 err=2.36e-05 rms=4.51e-07 PASS
+    k19 smallm-32x64   10.0889 ms var=  2.6% TF=  10.22 err=2.36e-05 rms=4.51e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] finished projection qkv in 8.5s (total candidates so far 85)
+[calibrate] attn_out-m1-n2048-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0375 ms
+    k12 w4gemm-64x64    0.0840 ms var= 18.7% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k13 w4gemv          0.0375 ms var= 11.2% TF=   0.22 err=6.13e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0436 ms var= 11.3% TF=   0.19 err=4.86e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0467 ms var= 17.0% TF=   0.18 err=4.49e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0470 ms var= 24.5% TF=   0.18 err=6.13e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0566 ms var= 18.7% TF=   0.15 err=4.98e-08 rms=1.10e-07 PASS
+    k18 smallm-16x64    0.0817 ms var= 14.4% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k19 smallm-32x64    0.0894 ms var= 13.7% TF=   0.09 err=3.51e-07 rms=5.78e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0375 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0375 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m1-n2048-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0336 ms
+    k13 w4gemv          0.0336 ms var=  7.8% TF=   0.25 err=6.13e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0434 ms var= 30.5% TF=   0.19 err=4.86e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0466 ms var=  7.6% TF=   0.18 err=4.49e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0459 ms var=  5.1% TF=   0.18 err=6.13e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0547 ms var= 21.9% TF=   0.15 err=4.98e-08 rms=1.10e-07 PASS
+    k18 smallm-16x64    0.0856 ms var=  3.3% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k19 smallm-32x64    0.1143 ms var= 14.5% TF=   0.07 err=3.51e-07 rms=5.78e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0336 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0336 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m2-n2048-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0397 ms
+    k12 w4gemm-64x64    0.0841 ms var=  7.5% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k13 w4gemv          0.0397 ms var= 41.7% TF=   0.42 err=6.65e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0437 ms var= 44.7% TF=   0.38 err=6.74e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0472 ms var= 32.0% TF=   0.36 err=5.67e-08 rms=1.13e-07 PASS
+    k16 chunk1024       0.0479 ms var= 34.7% TF=   0.35 err=6.65e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0582 ms var= 36.9% TF=   0.29 err=7.34e-08 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.0827 ms var=  9.6% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k19 smallm-32x64    0.0891 ms var= 20.7% TF=   0.19 err=4.74e-07 rms=5.70e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0397 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0397 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m2-n2048-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0371 ms
+    k13 w4gemv          0.0371 ms var= 53.0% TF=   0.45 err=6.65e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0439 ms var= 36.6% TF=   0.38 err=6.74e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0472 ms var= 29.7% TF=   0.36 err=5.67e-08 rms=1.13e-07 PASS
+    k16 chunk1024       0.0475 ms var= 52.1% TF=   0.35 err=6.65e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0566 ms var= 34.5% TF=   0.30 err=7.34e-08 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.0849 ms var= 11.6% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k19 smallm-32x64    0.1141 ms var= 12.0% TF=   0.15 err=4.74e-07 rms=5.70e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0371 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0371 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m4-n2048-k2048-mode1-transposed: candidates=8 fastest=k16 chunk1024 0.0539 ms
+    k12 w4gemm-64x64    0.0934 ms var= 35.2% TF=   0.36 err=5.20e-07 rms=5.71e-07 PASS
+    k13 w4gemv          0.0579 ms var= 55.4% TF=   0.58 err=9.62e-08 rms=1.16e-07 PASS
+    k14 chunk256        0.0604 ms var= 42.5% TF=   0.56 err=9.05e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0653 ms var= 38.9% TF=   0.51 err=8.19e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0539 ms var= 68.4% TF=   0.62 err=9.62e-08 rms=1.16e-07 PASS
+    k17 chunk2048       0.0680 ms var= 43.7% TF=   0.49 err=9.10e-08 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.0937 ms var= 33.8% TF=   0.36 err=5.20e-07 rms=5.71e-07 PASS
+    k19 smallm-32x64    0.1000 ms var= 20.5% TF=   0.34 err=5.20e-07 rms=5.71e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0579 ms err=n/a fastest=False ratio=1.075
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0579 ms err=n/a fastest=False ratio=1.075
+[calibrate] attn_out-m4-n2048-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0441 ms
+    k13 w4gemv          0.0466 ms var= 52.1% TF=   0.72 err=9.62e-08 rms=1.16e-07 PASS
+    k14 chunk256        0.0441 ms var= 33.8% TF=   0.76 err=9.05e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0482 ms var= 44.0% TF=   0.70 err=8.19e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0469 ms var= 43.9% TF=   0.71 err=9.62e-08 rms=1.16e-07 PASS
+    k17 chunk2048       0.0586 ms var= 34.2% TF=   0.57 err=9.10e-08 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.0863 ms var= 16.1% TF=   0.39 err=5.20e-07 rms=5.71e-07 PASS
+    k19 smallm-32x64    0.1165 ms var= 13.6% TF=   0.29 err=5.20e-07 rms=5.71e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0466 ms err=n/a fastest=False ratio=1.057
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0466 ms err=n/a fastest=False ratio=1.057
+[calibrate] attn_out-m8-n2048-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0465 ms
+    k12 w4gemm-64x64    0.0842 ms var= 22.1% TF=   0.80 err=5.37e-07 rms=5.60e-07 PASS
+    k13 w4gemv          0.0853 ms var= 24.7% TF=   0.79 err=9.62e-08 rms=1.17e-07 PASS
+    k14 chunk256        0.0465 ms var= 73.7% TF=   1.44 err=9.05e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0509 ms var= 42.8% TF=   1.32 err=8.39e-08 rms=1.17e-07 PASS
+    k16 chunk1024       0.0520 ms var= 30.0% TF=   1.29 err=9.62e-08 rms=1.17e-07 PASS
+    k17 chunk2048       0.0669 ms var= 21.4% TF=   1.00 err=9.10e-08 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.0825 ms var= 18.4% TF=   0.81 err=5.37e-07 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.0892 ms var=  9.3% TF=   0.75 err=5.37e-07 rms=5.60e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.0842 ms err=n/a fastest=False ratio=1.809
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.0842 ms err=n/a fastest=False ratio=1.809
+[calibrate] attn_out-m8-n2048-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0466 ms
+    k13 w4gemv          0.0828 ms var= 16.9% TF=   0.81 err=9.62e-08 rms=1.17e-07 PASS
+    k14 chunk256        0.0466 ms var= 10.8% TF=   1.44 err=9.05e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0507 ms var= 18.9% TF=   1.32 err=8.39e-08 rms=1.17e-07 PASS
+    k16 chunk1024       0.0497 ms var= 10.6% TF=   1.35 err=9.62e-08 rms=1.17e-07 PASS
+    k17 chunk2048       0.0632 ms var=  1.7% TF=   1.06 err=9.10e-08 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.0850 ms var=  4.6% TF=   0.79 err=5.37e-07 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.1120 ms var= 12.0% TF=   0.60 err=5.37e-07 rms=5.60e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] attn_out-m128-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.1434 ms
+    k12 w4gemm-64x64    0.1434 ms var= 87.6% TF=   7.49 err=1.10e-06 rms=5.63e-07 PASS
+    k18 smallm-16x64    0.2580 ms var= 12.3% TF=   4.16 err=1.10e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    0.1565 ms var= 10.8% TF=   6.86 err=1.10e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.1434 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.1434 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m128-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.1694 ms
+    k18 smallm-16x64    0.2924 ms var=  4.4% TF=   3.67 err=1.10e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    0.1694 ms var= 13.3% TF=   6.34 err=1.10e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] attn_out-m512-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3593 ms
+    k12 w4gemm-64x64    0.3593 ms var= 10.3% TF=  11.95 err=1.10e-06 rms=5.60e-07 PASS
+    k18 smallm-16x64    0.6084 ms var=  7.3% TF=   7.06 err=1.10e-06 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.4375 ms var=  3.4% TF=   9.82 err=1.10e-06 rms=5.60e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.3593 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.3593 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m512-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5144 ms
+    k18 smallm-16x64    0.7834 ms var=  3.2% TF=   5.48 err=1.10e-06 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.5144 ms var=  4.9% TF=   8.35 err=1.10e-06 rms=5.60e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] attn_out-m2048-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2585 ms
+    k12 w4gemm-64x64    1.2585 ms var=  2.9% TF=  13.65 err=1.22e-06 rms=5.63e-07 PASS
+    k18 smallm-16x64    2.0863 ms var=  2.5% TF=   8.23 err=1.22e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    1.4435 ms var=  4.0% TF=  11.90 err=1.22e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.2441 ms measured=1.2585 ms err=1.14% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.2441 ms measured=1.2585 ms err=1.14% fastest=True ratio=1.000
+[calibrate] attn_out-m2048-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7541 ms
+    k18 smallm-16x64    2.6588 ms var=  1.3% TF=   6.46 err=1.22e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    1.7541 ms var=  2.5% TF=   9.79 err=1.22e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] attn_out-m4096-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 2.4667 ms
+    k12 w4gemm-64x64    2.4667 ms var=  3.8% TF=  13.93 err=1.22e-06 rms=5.62e-07 PASS
+    k18 smallm-16x64    4.0025 ms var=  3.7% TF=   8.58 err=1.22e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    2.7321 ms var=  4.6% TF=  12.58 err=1.22e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=2.4667 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=2.4667 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m4096-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 3.3239 ms
+    k18 smallm-16x64    5.1763 ms var=  2.4% TF=   6.64 err=1.22e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    3.3239 ms var=  2.3% TF=  10.34 err=1.22e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] attn_out-m8192-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 4.9534 ms
+    k12 w4gemm-64x64    4.9534 ms var=  4.9% TF=  13.87 err=1.49e-06 rms=5.62e-07 PASS
+    k18 smallm-16x64    8.0720 ms var=  3.9% TF=   8.51 err=1.49e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    5.4957 ms var=  3.5% TF=  12.50 err=1.49e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=4.9534 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=4.9534 ms err=n/a fastest=True ratio=1.000
+[calibrate] attn_out-m8192-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.6333 ms
+    k18 smallm-16x64   10.3096 ms var=  0.2% TF=   6.67 err=1.49e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    6.6333 ms var=  1.9% TF=  10.36 err=1.49e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] finished projection attn_out in 14.5s (total candidates so far 170)
+[calibrate] gate-m1-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0765 ms
+    k12 w4gemm-64x64    0.2107 ms var=  6.6% TF=   0.16 err=1.10e-06 rms=5.50e-07 PASS
+    k13 w4gemv          0.0765 ms var= 17.0% TF=   0.44 err=1.87e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0798 ms var= 13.1% TF=   0.42 err=1.43e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0935 ms var= 14.9% TF=   0.36 err=1.49e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1198 ms var=  3.1% TF=   0.28 err=1.87e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1294 ms var=  2.3% TF=   0.26 err=1.49e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.1473 ms var= 10.4% TF=   0.23 err=1.10e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.1910 ms var= 14.7% TF=   0.18 err=1.10e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0765 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0765 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m1-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0451 ms
+    k13 w4gemv          0.0451 ms var= 18.4% TF=   0.74 err=1.87e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0796 ms var= 18.5% TF=   0.42 err=1.43e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0915 ms var= 13.4% TF=   0.37 err=1.49e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.0948 ms var=  6.6% TF=   0.35 err=1.87e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1255 ms var=  8.3% TF=   0.27 err=1.49e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.2074 ms var=  4.1% TF=   0.16 err=1.10e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.2517 ms var=  6.1% TF=   0.13 err=1.10e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0451 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0451 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m2-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0814 ms
+    k12 w4gemm-64x64    0.2199 ms var= 10.0% TF=   0.31 err=1.10e-06 rms=5.56e-07 PASS
+    k13 w4gemv          0.0831 ms var= 29.9% TF=   0.81 err=1.95e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0814 ms var= 38.3% TF=   0.82 err=1.70e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.0966 ms var= 31.9% TF=   0.69 err=2.17e-07 rms=1.13e-07 PASS
+    k16 chunk1024       0.1287 ms var= 18.7% TF=   0.52 err=1.95e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1459 ms var= 21.4% TF=   0.46 err=1.70e-07 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.1504 ms var= 20.7% TF=   0.45 err=1.10e-06 rms=5.56e-07 PASS
+    k19 smallm-32x64    0.1922 ms var= 14.1% TF=   0.35 err=1.10e-06 rms=5.56e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0831 ms err=n/a fastest=False ratio=1.021
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0831 ms err=n/a fastest=False ratio=1.021
+[calibrate] gate-m2-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0498 ms
+    k13 w4gemv          0.0498 ms var= 17.8% TF=   1.35 err=1.95e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0808 ms var= 14.1% TF=   0.83 err=1.70e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.0938 ms var=  2.4% TF=   0.72 err=2.17e-07 rms=1.13e-07 PASS
+    k16 chunk1024       0.0980 ms var= 17.6% TF=   0.68 err=1.95e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1281 ms var=  9.6% TF=   0.52 err=1.70e-07 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.2086 ms var=  6.8% TF=   0.32 err=1.10e-06 rms=5.56e-07 PASS
+    k19 smallm-32x64    0.2508 ms var=  7.9% TF=   0.27 err=1.10e-06 rms=5.56e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0498 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0498 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m4-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0841 ms
+    k12 w4gemm-64x64    0.2162 ms var=  4.3% TF=   0.62 err=1.25e-06 rms=5.47e-07 PASS
+    k13 w4gemv          0.0913 ms var= 10.8% TF=   1.47 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0841 ms var= 12.8% TF=   1.60 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1012 ms var=  8.9% TF=   1.33 err=2.17e-07 rms=1.10e-07 PASS
+    k16 chunk1024       0.1260 ms var= 10.5% TF=   1.06 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1425 ms var= 11.7% TF=   0.94 err=1.70e-07 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.1481 ms var= 12.9% TF=   0.91 err=1.25e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.1922 ms var=  7.4% TF=   0.70 err=1.25e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=False ratio=1.086
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=False ratio=1.086
+[calibrate] gate-m4-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0724 ms
+    k13 w4gemv          0.0724 ms var= 30.1% TF=   1.85 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0851 ms var=  5.4% TF=   1.58 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1005 ms var= 12.8% TF=   1.34 err=2.17e-07 rms=1.10e-07 PASS
+    k16 chunk1024       0.1063 ms var= 10.5% TF=   1.26 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1386 ms var=  8.7% TF=   0.97 err=1.70e-07 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.2121 ms var=  4.1% TF=   0.63 err=1.25e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.2495 ms var=  6.9% TF=   0.54 err=1.25e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0724 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0724 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m8-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0975 ms
+    k12 w4gemm-64x64    0.2129 ms var=  6.8% TF=   1.26 err=1.46e-06 rms=5.50e-07 PASS
+    k13 w4gemv          0.1600 ms var= 15.2% TF=   1.68 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0975 ms var= 24.3% TF=   2.75 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1091 ms var= 12.6% TF=   2.46 err=2.42e-07 rms=1.12e-07 PASS
+    k16 chunk1024       0.1294 ms var= 14.0% TF=   2.07 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1609 ms var=  9.7% TF=   1.67 err=2.20e-07 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.1522 ms var= 11.5% TF=   1.76 err=1.46e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.1966 ms var=  8.9% TF=   1.37 err=1.46e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.2129 ms err=n/a fastest=False ratio=2.183
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.2129 ms err=n/a fastest=False ratio=2.183
+[calibrate] gate-m8-n8192-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0983 ms
+    k13 w4gemv          0.1541 ms var=  6.1% TF=   1.74 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0983 ms var= 12.4% TF=   2.73 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1083 ms var=  9.1% TF=   2.48 err=2.42e-07 rms=1.12e-07 PASS
+    k16 chunk1024       0.1202 ms var= 10.9% TF=   2.23 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1551 ms var=  7.1% TF=   1.73 err=2.20e-07 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.2125 ms var=  5.5% TF=   1.26 err=1.46e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.2510 ms var=  4.7% TF=   1.07 err=1.46e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] gate-m128-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3529 ms
+    k12 w4gemm-64x64    0.3529 ms var=  4.3% TF=  12.17 err=3.76e-06 rms=5.44e-07 PASS
+    k18 smallm-16x64    0.6144 ms var=  3.5% TF=   6.99 err=3.76e-06 rms=5.44e-07 PASS
+    k19 smallm-32x64    0.4338 ms var=  2.4% TF=   9.90 err=3.76e-06 rms=5.44e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.3529 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.3529 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m128-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5153 ms
+    k18 smallm-16x64    0.7949 ms var=  2.7% TF=   5.40 err=3.76e-06 rms=5.44e-07 PASS
+    k19 smallm-32x64    0.5153 ms var=  4.8% TF=   8.33 err=3.76e-06 rms=5.44e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] gate-m512-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2910 ms
+    k12 w4gemm-64x64    1.2910 ms var=  4.7% TF=  13.31 err=3.76e-06 rms=5.38e-07 PASS
+    k18 smallm-16x64    2.0993 ms var=  2.5% TF=   8.18 err=3.76e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    1.4258 ms var=  2.0% TF=  12.05 err=3.76e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=1.2910 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=1.2910 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m512-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7774 ms
+    k18 smallm-16x64    2.7508 ms var=  1.9% TF=   6.25 err=3.76e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    1.7774 ms var=  2.3% TF=   9.67 err=3.76e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] gate-m2048-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0940 ms
+    k12 w4gemm-64x64    5.0940 ms var=  4.5% TF=  13.49 err=5.39e-06 rms=5.34e-07 PASS
+    k18 smallm-16x64    8.0930 ms var=  1.3% TF=   8.49 err=5.39e-06 rms=5.34e-07 PASS
+    k19 smallm-32x64    5.5050 ms var=  3.2% TF=  12.48 err=5.39e-06 rms=5.34e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=5.0940 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=5.0940 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m2048-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.6177 ms
+    k18 smallm-16x64   10.5657 ms var=  0.6% TF=   6.50 err=5.39e-06 rms=5.34e-07 PASS
+    k19 smallm-32x64    6.6177 ms var=  1.2% TF=  10.38 err=5.39e-06 rms=5.34e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] gate-m4096-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 10.1489 ms
+    k12 w4gemm-64x64   10.1489 ms var=  5.0% TF=  13.54 err=5.39e-06 rms=5.32e-07 PASS
+    k18 smallm-16x64   16.0767 ms var=  2.6% TF=   8.55 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   10.9193 ms var=  3.2% TF=  12.59 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=10.1489 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=10.1489 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m4096-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 13.1700 ms
+    k18 smallm-16x64   21.0660 ms var=  0.8% TF=   6.52 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   13.1700 ms var=  1.2% TF=  10.44 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] gate-m8192-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 20.1866 ms
+    k12 w4gemm-64x64   20.1866 ms var=  1.2% TF=  13.62 err=5.39e-06 rms=5.32e-07 PASS
+    k18 smallm-16x64   32.0242 ms var=  0.7% TF=   8.58 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   21.8657 ms var=  0.7% TF=  12.57 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=20.1866 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=20.1866 ms err=n/a fastest=True ratio=1.000
+[calibrate] gate-m8192-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 26.1616 ms
+    k18 smallm-16x64   41.6793 ms var=  1.3% TF=   6.60 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   26.1616 ms var=  1.5% TF=  10.51 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] finished projection gate in 35.9s (total candidates so far 255)
+[calibrate] up-m1-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0756 ms
+    k12 w4gemm-64x64    0.2104 ms var= 13.7% TF=   0.16 err=7.35e-07 rms=5.40e-07 PASS
+    k13 w4gemv          0.0756 ms var= 16.5% TF=   0.44 err=1.23e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0799 ms var= 28.9% TF=   0.42 err=1.44e-07 rms=1.14e-07 PASS
+    k15 chunk512        0.0922 ms var= 46.2% TF=   0.36 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1206 ms var= 16.6% TF=   0.28 err=1.23e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1298 ms var= 13.6% TF=   0.26 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1458 ms var= 10.1% TF=   0.23 err=7.35e-07 rms=5.40e-07 PASS
+    k19 smallm-32x64    0.1906 ms var= 14.0% TF=   0.18 err=7.35e-07 rms=5.40e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0756 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0756 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m1-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0441 ms
+    k13 w4gemv          0.0441 ms var=  8.9% TF=   0.76 err=1.23e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0803 ms var=  8.8% TF=   0.42 err=1.44e-07 rms=1.14e-07 PASS
+    k15 chunk512        0.0930 ms var=  6.7% TF=   0.36 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.0940 ms var=  4.4% TF=   0.36 err=1.23e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1252 ms var=  5.4% TF=   0.27 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2040 ms var=  3.7% TF=   0.16 err=7.35e-07 rms=5.40e-07 PASS
+    k19 smallm-32x64    0.2510 ms var=  5.5% TF=   0.13 err=7.35e-07 rms=5.40e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0441 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0441 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m2-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0843 ms
+    k12 w4gemm-64x64    0.2120 ms var=  7.5% TF=   0.32 err=8.81e-07 rms=5.45e-07 PASS
+    k13 w4gemv          0.0843 ms var= 18.8% TF=   0.80 err=1.23e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0871 ms var= 24.7% TF=   0.77 err=1.45e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0966 ms var= 10.4% TF=   0.69 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1228 ms var=  7.9% TF=   0.55 err=1.23e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1350 ms var=  4.0% TF=   0.50 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1485 ms var=  9.2% TF=   0.45 err=8.81e-07 rms=5.45e-07 PASS
+    k19 smallm-32x64    0.1903 ms var=  3.5% TF=   0.35 err=8.81e-07 rms=5.45e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0843 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0843 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m2-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0507 ms
+    k13 w4gemv          0.0507 ms var= 10.8% TF=   1.32 err=1.23e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0823 ms var=  9.8% TF=   0.82 err=1.45e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0952 ms var=  2.2% TF=   0.71 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.0998 ms var= 14.9% TF=   0.67 err=1.23e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1295 ms var= 18.0% TF=   0.52 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2068 ms var=  7.0% TF=   0.32 err=8.81e-07 rms=5.45e-07 PASS
+    k19 smallm-32x64    0.2534 ms var=  6.7% TF=   0.26 err=8.81e-07 rms=5.45e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0507 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0507 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m4-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0853 ms
+    k12 w4gemm-64x64    0.2132 ms var=  4.3% TF=   0.63 err=1.04e-06 rms=5.42e-07 PASS
+    k13 w4gemv          0.0913 ms var= 19.8% TF=   1.47 err=1.25e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0853 ms var= 25.4% TF=   1.57 err=1.45e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1019 ms var= 18.0% TF=   1.32 err=1.20e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1248 ms var= 11.8% TF=   1.08 err=1.25e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1431 ms var=  3.4% TF=   0.94 err=1.22e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1480 ms var=  9.0% TF=   0.91 err=1.04e-06 rms=5.42e-07 PASS
+    k19 smallm-32x64    0.1884 ms var=  3.8% TF=   0.71 err=1.04e-06 rms=5.42e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=False ratio=1.070
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=False ratio=1.070
+[calibrate] up-m4-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0728 ms
+    k13 w4gemv          0.0728 ms var= 14.0% TF=   1.84 err=1.25e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0829 ms var=  7.5% TF=   1.62 err=1.45e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1000 ms var= 10.1% TF=   1.34 err=1.20e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1048 ms var= 12.4% TF=   1.28 err=1.25e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1393 ms var= 11.0% TF=   0.96 err=1.22e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2077 ms var=  4.3% TF=   0.65 err=1.04e-06 rms=5.42e-07 PASS
+    k19 smallm-32x64    0.2541 ms var=  4.5% TF=   0.53 err=1.04e-06 rms=5.42e-07 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0728 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0728 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m8-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0972 ms
+    k12 w4gemm-64x64    0.2122 ms var=  8.4% TF=   1.27 err=1.44e-06 rms=5.49e-07 PASS
+    k13 w4gemv          0.1600 ms var= 10.6% TF=   1.68 err=1.54e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0972 ms var=  4.6% TF=   2.76 err=1.52e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1098 ms var=  3.0% TF=   2.44 err=2.46e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1297 ms var=  4.7% TF=   2.07 err=1.54e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1614 ms var=  1.6% TF=   1.66 err=1.47e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.1494 ms var=  3.1% TF=   1.80 err=1.44e-06 rms=5.49e-07 PASS
+    k19 smallm-32x64    0.1895 ms var=  7.6% TF=   1.42 err=1.44e-06 rms=5.49e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.2122 ms err=n/a fastest=False ratio=2.183
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.2122 ms err=n/a fastest=False ratio=2.183
+[calibrate] up-m8-n8192-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0960 ms
+    k13 w4gemv          0.1544 ms var=  4.8% TF=   1.74 err=1.54e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0960 ms var=  6.3% TF=   2.80 err=1.52e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1091 ms var=  2.5% TF=   2.46 err=2.46e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1188 ms var=  3.8% TF=   2.26 err=1.54e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1549 ms var=  3.1% TF=   1.73 err=1.47e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.2067 ms var=  3.5% TF=   1.30 err=1.44e-06 rms=5.49e-07 PASS
+    k19 smallm-32x64    0.2486 ms var=  4.6% TF=   1.08 err=1.44e-06 rms=5.49e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] up-m128-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3508 ms
+    k12 w4gemm-64x64    0.3508 ms var=  7.9% TF=  12.24 err=2.06e-06 rms=5.47e-07 PASS
+    k18 smallm-16x64    0.6117 ms var=  3.9% TF=   7.02 err=2.06e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.4317 ms var=  5.5% TF=   9.95 err=2.06e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.3508 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.3508 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m128-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5117 ms
+    k18 smallm-16x64    0.7899 ms var=  1.5% TF=   5.44 err=2.06e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.5117 ms var=  1.6% TF=   8.39 err=2.06e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] up-m512-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2875 ms
+    k12 w4gemm-64x64    1.2875 ms var=  2.9% TF=  13.34 err=2.06e-06 rms=5.39e-07 PASS
+    k18 smallm-16x64    2.0959 ms var=  2.1% TF=   8.20 err=2.06e-06 rms=5.39e-07 PASS
+    k19 smallm-32x64    1.4223 ms var=  2.8% TF=  12.08 err=2.06e-06 rms=5.39e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=1.2875 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=1.2875 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m512-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7674 ms
+    k18 smallm-16x64    2.7283 ms var=  0.8% TF=   6.30 err=2.06e-06 rms=5.39e-07 PASS
+    k19 smallm-32x64    1.7674 ms var=  1.8% TF=   9.72 err=2.06e-06 rms=5.39e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] up-m2048-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0537 ms
+    k12 w4gemm-64x64    5.0537 ms var=  4.8% TF=  13.60 err=2.45e-06 rms=5.38e-07 PASS
+    k18 smallm-16x64    8.0084 ms var=  1.4% TF=   8.58 err=2.45e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    5.4545 ms var=  2.8% TF=  12.60 err=2.45e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=5.0537 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=5.0537 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m2048-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.5636 ms
+    k18 smallm-16x64   10.4967 ms var=  0.3% TF=   6.55 err=2.45e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    6.5636 ms var=  1.4% TF=  10.47 err=2.45e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] up-m4096-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 10.0954 ms
+    k12 w4gemm-64x64   10.0954 ms var=  4.5% TF=  13.61 err=2.67e-06 rms=5.37e-07 PASS
+    k18 smallm-16x64   16.0069 ms var=  1.6% TF=   8.59 err=2.67e-06 rms=5.37e-07 PASS
+    k19 smallm-32x64   10.8716 ms var=  2.8% TF=  12.64 err=2.67e-06 rms=5.37e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=10.0954 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=10.0954 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m4096-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 13.1422 ms
+    k18 smallm-16x64   21.0702 ms var=  1.1% TF=   6.52 err=2.67e-06 rms=5.37e-07 PASS
+    k19 smallm-32x64   13.1422 ms var=  1.4% TF=  10.46 err=2.67e-06 rms=5.37e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] up-m8192-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 20.1221 ms
+    k12 w4gemm-64x64   20.1221 ms var=  0.5% TF=  13.66 err=2.67e-06 rms=5.35e-07 PASS
+    k18 smallm-16x64   31.8787 ms var=  0.8% TF=   8.62 err=2.67e-06 rms=5.35e-07 PASS
+    k19 smallm-32x64   21.8005 ms var=  1.0% TF=  12.61 err=2.67e-06 rms=5.35e-07 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=20.1221 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=20.1221 ms err=n/a fastest=True ratio=1.000
+[calibrate] up-m8192-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 26.1653 ms
+    k18 smallm-16x64   41.6756 ms var=  1.1% TF=   6.60 err=2.67e-06 rms=5.35e-07 PASS
+    k19 smallm-32x64   26.1653 ms var=  1.7% TF=  10.51 err=2.67e-06 rms=5.35e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] finished projection up in 57.2s (total candidates so far 340)
+[calibrate] down-m1-n2048-k8192-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0913 ms
+    k12 w4gemm-64x64    0.2701 ms var=  6.1% TF=   0.12 err=2.99e-06 rms=1.08e-06 PASS
+    k13 w4gemv          0.0913 ms var=  4.9% TF=   0.37 err=2.71e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.0996 ms var=  8.2% TF=   0.34 err=2.99e-07 rms=2.02e-07 PASS
+    k15 chunk512        0.1111 ms var=  7.8% TF=   0.30 err=2.37e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.1214 ms var=  7.2% TF=   0.28 err=2.71e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1421 ms var= 11.9% TF=   0.24 err=3.02e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.2919 ms var=  7.7% TF=   0.11 err=2.99e-06 rms=1.08e-06 PASS
+    k19 smallm-32x64    0.3265 ms var=  3.0% TF=   0.10 err=2.99e-06 rms=1.08e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0913 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m1-n2048-k8192-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0624 ms
+    k13 w4gemv          0.0624 ms var= 28.9% TF=   0.54 err=2.71e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1006 ms var= 13.4% TF=   0.33 err=2.99e-07 rms=2.02e-07 PASS
+    k15 chunk512        0.1130 ms var= 15.3% TF=   0.30 err=2.37e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.0983 ms var=  5.1% TF=   0.34 err=2.71e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1377 ms var= 15.8% TF=   0.24 err=3.02e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3247 ms var=  8.2% TF=   0.10 err=2.99e-06 rms=1.08e-06 PASS
+    k19 smallm-32x64    0.3653 ms var=  5.6% TF=   0.09 err=2.99e-06 rms=1.08e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0624 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0624 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m2-n2048-k8192-mode1-transposed: candidates=8 fastest=k14 chunk256 0.1108 ms
+    k12 w4gemm-64x64    0.2682 ms var=  8.7% TF=   0.25 err=2.99e-06 rms=1.10e-06 PASS
+    k13 w4gemv          0.1214 ms var= 28.8% TF=   0.55 err=3.12e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1108 ms var= 20.4% TF=   0.61 err=2.99e-07 rms=1.98e-07 PASS
+    k15 chunk512        0.1245 ms var= 20.7% TF=   0.54 err=2.73e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.1276 ms var= 24.4% TF=   0.53 err=3.12e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1511 ms var= 10.9% TF=   0.44 err=3.05e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3025 ms var= 10.4% TF=   0.22 err=2.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.3313 ms var=  5.7% TF=   0.20 err=2.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.1214 ms err=n/a fastest=False ratio=1.096
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.1214 ms err=n/a fastest=False ratio=1.096
+[calibrate] down-m2-n2048-k8192-mode1-row_major: candidates=7 fastest=k16 chunk1024 0.0996 ms
+    k13 w4gemv          0.0997 ms var= 20.0% TF=   0.67 err=3.12e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1103 ms var= 15.8% TF=   0.61 err=2.99e-07 rms=1.98e-07 PASS
+    k15 chunk512        0.1234 ms var= 13.5% TF=   0.54 err=2.73e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.0996 ms var=  7.9% TF=   0.67 err=3.12e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1467 ms var= 10.8% TF=   0.46 err=3.05e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3190 ms var=  9.0% TF=   0.21 err=2.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.3606 ms var=  8.3% TF=   0.19 err=2.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.0997 ms err=n/a fastest=False ratio=1.001
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.0997 ms err=n/a fastest=False ratio=1.001
+[calibrate] down-m4-n2048-k8192-mode1-transposed: candidates=8 fastest=k15 chunk512 0.1307 ms
+    k12 w4gemm-64x64    0.2686 ms var=  4.5% TF=   0.50 err=2.99e-06 rms=1.09e-06 PASS
+    k13 w4gemv          0.3738 ms var=  6.1% TF=   0.36 err=3.12e-07 rms=1.96e-07 PASS
+    k14 chunk256        0.1400 ms var= 14.3% TF=   0.96 err=2.99e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1307 ms var=  7.8% TF=   1.03 err=3.11e-07 rms=1.95e-07 PASS
+    k16 chunk1024       0.1309 ms var=  7.4% TF=   1.03 err=3.12e-07 rms=1.96e-07 PASS
+    k17 chunk2048       0.1687 ms var=  4.6% TF=   0.80 err=3.44e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.2936 ms var=  2.8% TF=   0.46 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3266 ms var=  3.8% TF=   0.41 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.3738 ms err=n/a fastest=False ratio=2.859
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.3738 ms err=n/a fastest=False ratio=2.859
+[calibrate] down-m4-n2048-k8192-mode1-row_major: candidates=7 fastest=k16 chunk1024 0.1067 ms
+    k13 w4gemv          0.3627 ms var=  4.2% TF=   0.37 err=3.12e-07 rms=1.96e-07 PASS
+    k14 chunk256        0.1342 ms var= 16.4% TF=   1.00 err=2.99e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1361 ms var= 14.9% TF=   0.99 err=3.11e-07 rms=1.95e-07 PASS
+    k16 chunk1024       0.1067 ms var= 27.8% TF=   1.26 err=3.12e-07 rms=1.96e-07 PASS
+    k17 chunk2048       0.1643 ms var= 27.0% TF=   0.82 err=3.44e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3132 ms var= 10.1% TF=   0.43 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3568 ms var=  6.4% TF=   0.38 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=13 match=policy_fallback pred=unmeasured measured=0.3627 ms err=n/a fastest=False ratio=3.399
+    planner[allow_experimental]: kid=13 match=policy_fallback pred=unmeasured measured=0.3627 ms err=n/a fastest=False ratio=3.399
+[calibrate] down-m8-n2048-k8192-mode1-transposed: candidates=7 fastest=k16 chunk1024 0.1399 ms
+    k12 w4gemm-64x64    0.2700 ms var=  2.1% TF=   0.99 err=2.99e-06 rms=1.09e-06 PASS
+    k14 chunk256        0.1493 ms var=  5.5% TF=   1.80 err=3.53e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1435 ms var= 25.6% TF=   1.87 err=4.34e-07 rms=1.96e-07 PASS
+    k16 chunk1024       0.1399 ms var=  4.2% TF=   1.92 err=3.12e-07 rms=1.98e-07 PASS
+    k17 chunk2048       0.2102 ms var=  2.4% TF=   1.28 err=4.47e-07 rms=1.99e-07 PASS
+    k18 smallm-16x64    0.2946 ms var=  2.8% TF=   0.91 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3295 ms var=  2.6% TF=   0.81 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.2700 ms err=n/a fastest=False ratio=1.930
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.2700 ms err=n/a fastest=False ratio=1.930
+[calibrate] down-m8-n2048-k8192-mode1-row_major: candidates=6 fastest=k16 chunk1024 0.1274 ms
+    k14 chunk256        0.1528 ms var=  4.7% TF=   1.76 err=3.53e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1525 ms var= 16.7% TF=   1.76 err=4.34e-07 rms=1.96e-07 PASS
+    k16 chunk1024       0.1274 ms var=  5.8% TF=   2.11 err=3.12e-07 rms=1.98e-07 PASS
+    k17 chunk2048       0.2043 ms var=  4.9% TF=   1.31 err=4.47e-07 rms=1.99e-07 PASS
+    k18 smallm-16x64    0.3140 ms var=  8.1% TF=   0.85 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3570 ms var=  6.5% TF=   0.75 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] down-m128-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.4596 ms
+    k12 w4gemm-64x64    0.4596 ms var=  3.8% TF=   9.35 err=4.99e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    0.9143 ms var=  4.3% TF=   4.70 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.5987 ms var=  2.4% TF=   7.17 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=0.4596 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=0.4596 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m128-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.6344 ms
+    k18 smallm-16x64    1.3304 ms var=  2.0% TF=   3.23 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.6344 ms var=  2.4% TF=   6.77 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] down-m512-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2962 ms
+    k12 w4gemm-64x64    1.2962 ms var=  3.5% TF=  13.25 err=4.99e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    2.3634 ms var=  2.2% TF=   7.27 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    1.5496 ms var=  5.0% TF=  11.09 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=1.2962 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=1.2962 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m512-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 2.0279 ms
+    k18 smallm-16x64    3.3337 ms var=  4.0% TF=   5.15 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    2.0279 ms var=  3.2% TF=   8.47 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] down-m2048-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0226 ms
+    k12 w4gemm-64x64    5.0226 ms var=  3.6% TF=  13.68 err=5.94e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    8.2820 ms var=  0.7% TF=   8.30 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    5.5180 ms var=  3.2% TF=  12.45 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=5.0226 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=5.0226 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m2048-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.8795 ms
+    k18 smallm-16x64   11.3533 ms var=  1.1% TF=   6.05 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    6.8795 ms var=  5.0% TF=   9.99 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] down-m4096-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 10.0003 ms
+    k12 w4gemm-64x64   10.0003 ms var= 16.0% TF=  13.74 err=5.94e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64   16.4865 ms var= 12.8% TF=   8.34 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   10.9039 ms var= 11.8% TF=  12.60 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=10.0003 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=10.0003 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m4096-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 14.8682 ms
+    k18 smallm-16x64   24.6730 ms var= 12.1% TF=   5.57 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   14.8682 ms var= 13.4% TF=   9.24 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] down-m8192-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 19.9969 ms
+    k12 w4gemm-64x64   19.9969 ms var=  1.0% TF=  13.75 err=6.10e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64   32.7052 ms var=  1.3% TF=   8.40 err=6.10e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   21.9746 ms var=  1.0% TF=  12.51 err=6.10e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=policy_fallback pred=unmeasured measured=19.9969 ms err=n/a fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=policy_fallback pred=unmeasured measured=19.9969 ms err=n/a fastest=True ratio=1.000
+[calibrate] down-m8192-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 27.2065 ms
+    k18 smallm-16x64   44.9840 ms var=  2.7% TF=   6.11 err=6.10e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   27.2065 ms var=  3.0% TF=  10.10 err=6.10e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: rejected rc=-1
+[calibrate] finished projection down in 73.3s (total candidates so far 423)
+[calibrate] sweep done: 90 workloads, 423 candidate measurements, exactness=PASS, elapsed=73.3s
+wrote profile document C:\Users\rr\Desktop\sources\bloodplugs\profiles\gfx1031-w4a16-transformer.json (423 records)
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-transformer-calibration-report.json
+SUMMARY[embedded_only]: valid=60 rejected=30 exact=1 unmeasured=59 fastest_kernel=46 within1pct=47 median_err=1.1426445673656898 max_err=1.1426445673656898 median_ratio=1.0 max_ratio=3.399341774963826
+SUMMARY[embedded_only/decode]: valid=35 rejected=5 exact=0 unmeasured=35 fastest_kernel=21 within1pct=22 median_err=None max_err=None median_ratio=1.0 max_ratio=3.399341774963826
+SUMMARY[embedded_only/prefill]: valid=25 rejected=25 exact=1 unmeasured=24 fastest_kernel=25 within1pct=25 median_err=1.1426445673656898 max_err=1.1426445673656898 median_ratio=1.0 max_ratio=1.0
+SUMMARY[allow_experimental]: valid=60 rejected=30 exact=1 unmeasured=59 fastest_kernel=46 within1pct=47 median_err=1.1426445673656898 max_err=1.1426445673656898 median_ratio=1.0 max_ratio=3.399341774963826
+SUMMARY[allow_experimental/decode]: valid=35 rejected=5 exact=0 unmeasured=35 fastest_kernel=21 within1pct=22 median_err=None max_err=None median_ratio=1.0 max_ratio=3.399341774963826
+SUMMARY[allow_experimental/prefill]: valid=25 rejected=25 exact=1 unmeasured=24 fastest_kernel=25 within1pct=25 median_err=1.1426445673656898 max_err=1.1426445673656898 median_ratio=1.0 max_ratio=1.0
+SUMMARY[fastest_wins]: {'12': 25, '13': 21, '14': 11, '15': 3, '16': 5, '19': 25}
+phase calibrate complete in 85.3s, exactness=PASS
+====================================================================================================
+W4A16 transformer projection validation | phase=validate | 2026-12-27T18:02:07Z
+toolchain: {'rocm': '10', 'hip_runtime': 'amdhip64_7.dll', 'compiler': 'AMD clang version 24.0.0git (https://github.com/ROCm/llvm-project.git e2b7ad2840465f35a241a36cf40b197f05db25be)', 'compiler_flags': ['--offload-arch=gfx1031', '-O3', '-mllvm -amdgpu-skip-cache-invalidations']}
+DLL: C:\Users\rr\Desktop\sources\bloodplugs\build\bloodplugs.dll profiles=489 git=5bae538
+production selector unchanged check: select(8,4096,4096,1)=12 select(8,4096,4096,5)=-1
+loaded modules: w4a16_gfx1031.hsaco, w4a16_chunk_gfx1031.hsaco, w4a16_smallm_gfx1031.hsaco
+kernel build: w4a16_gfx1031.hsaco bytes=53904 sha256=fa3d8946aef25a2cc11f6c30758c71d92fec6dd7708e0c902e7a2056e031ee29
+kernel build: w4a16_chunk_gfx1031.hsaco bytes=151384 sha256=05aba73df7f1e24d182c45bc4e8f25587a2ef8d25ab3aaa53a7a0f7686ea9e4a
+kernel build: w4a16_smallm_gfx1031.hsaco bytes=52328 sha256=90073613b7baf2599a7957a32012c8a794d8a4384e18855547293b12679e230f
+model: Llama 3.2 1B Instruct (llama, 16 blocks, hidden=2048, ffn=8192, layer=0)
+model file: D:\Llama-3.2-1B-Instruct-Q8_0.gguf size=1321083008 sha256=432f310a77f4650a88d0fd59ecdd7cebed8d684bafea53cbff0473542964f0c3
+activations: actual token_embd.weight rows 0..32767 (Q8_0 dequantised), row-wise RMSNorm with blk.0.attn_norm.weight (eps=1e-05), cast to FP16; K=8192 projections flatten 4 consecutive normalised token rows per output row
+projection qkv     : N= 3072 K= 2048 weights=6,291,456 W4 quant RMS rel=1.032e-01 (vs FP32 dequantised Q8_0 weights)
+projection attn_out: N= 2048 K= 2048 weights=4,194,304 W4 quant RMS rel=1.011e-01 (vs FP32 dequantised Q8_0 weights)
+projection gate    : N= 8192 K= 2048 weights=16,777,216 W4 quant RMS rel=9.861e-02 (vs FP32 dequantised Q8_0 weights)
+projection up      : N= 8192 K= 2048 weights=16,777,216 W4 quant RMS rel=9.819e-02 (vs FP32 dequantised Q8_0 weights)
+projection down    : N= 2048 K= 8192 weights=16,777,216 W4 quant RMS rel=9.986e-02 (vs FP32 dequantised Q8_0 weights)
+model prep done in 11.0s
+[validate] qkv-m1-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0477 ms
+    k12 w4gemm-64x64    0.1090 ms var= 42.0% TF=   0.12 err=1.18e-05 rms=4.53e-07 PASS
+    k13 w4gemv          0.0477 ms var= 56.3% TF=   0.26 err=9.78e-07 rms=4.87e-08 PASS
+    k14 chunk256        0.0556 ms var=  7.2% TF=   0.23 err=9.70e-07 rms=5.09e-08 PASS
+    k15 chunk512        0.0546 ms var= 12.9% TF=   0.23 err=9.70e-07 rms=4.82e-08 PASS
+    k16 chunk1024       0.0758 ms var=  3.5% TF=   0.17 err=9.78e-07 rms=4.87e-08 PASS
+    k17 chunk2048       0.0743 ms var=  2.2% TF=   0.17 err=1.32e-06 rms=5.34e-08 PASS
+    k18 smallm-16x64    0.0972 ms var=  3.4% TF=   0.13 err=1.18e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1060 ms var= 10.4% TF=   0.12 err=1.18e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0656 ms measured=0.0477 ms err=37.62% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0656 ms measured=0.0477 ms err=37.62% fastest=True ratio=1.000
+[validate] qkv-m1-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0381 ms
+    k13 w4gemv          0.0381 ms var= 23.9% TF=   0.33 err=9.78e-07 rms=4.87e-08 PASS
+    k14 chunk256        0.0559 ms var=  5.1% TF=   0.23 err=9.70e-07 rms=5.09e-08 PASS
+    k15 chunk512        0.0557 ms var=  9.2% TF=   0.23 err=9.70e-07 rms=4.82e-08 PASS
+    k16 chunk1024       0.0621 ms var=  4.5% TF=   0.20 err=9.78e-07 rms=4.87e-08 PASS
+    k17 chunk2048       0.0719 ms var= 13.6% TF=   0.18 err=1.32e-06 rms=5.34e-08 PASS
+    k18 smallm-16x64    0.0928 ms var=  4.7% TF=   0.14 err=1.18e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1050 ms var=  4.9% TF=   0.12 err=1.18e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0382 ms measured=0.0381 ms err=0.11% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0382 ms measured=0.0381 ms err=0.11% fastest=True ratio=1.000
+[validate] qkv-m2-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0525 ms
+    k12 w4gemm-64x64    0.1151 ms var= 22.8% TF=   0.22 err=1.36e-05 rms=4.47e-07 PASS
+    k13 w4gemv          0.0525 ms var= 41.3% TF=   0.48 err=1.58e-06 rms=5.03e-08 PASS
+    k14 chunk256        0.0587 ms var= 48.8% TF=   0.43 err=9.70e-07 rms=5.03e-08 PASS
+    k15 chunk512        0.0568 ms var= 58.3% TF=   0.44 err=1.08e-06 rms=4.86e-08 PASS
+    k16 chunk1024       0.0789 ms var= 32.2% TF=   0.32 err=1.58e-06 rms=5.03e-08 PASS
+    k17 chunk2048       0.0844 ms var= 37.9% TF=   0.30 err=1.32e-06 rms=5.09e-08 PASS
+    k18 smallm-16x64    0.1009 ms var= 23.4% TF=   0.25 err=1.36e-05 rms=4.47e-07 PASS
+    k19 smallm-32x64    0.1121 ms var= 20.9% TF=   0.22 err=1.36e-05 rms=4.47e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0485 ms measured=0.0525 ms err=7.66% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0485 ms measured=0.0525 ms err=7.66% fastest=True ratio=1.000
+[validate] qkv-m2-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0421 ms
+    k13 w4gemv          0.0421 ms var=  6.1% TF=   0.60 err=1.58e-06 rms=5.03e-08 PASS
+    k14 chunk256        0.0564 ms var=  6.7% TF=   0.45 err=9.70e-07 rms=5.03e-08 PASS
+    k15 chunk512        0.0563 ms var= 14.4% TF=   0.45 err=1.08e-06 rms=4.86e-08 PASS
+    k16 chunk1024       0.0643 ms var=  4.8% TF=   0.39 err=1.58e-06 rms=5.03e-08 PASS
+    k17 chunk2048       0.0739 ms var=  7.0% TF=   0.34 err=1.32e-06 rms=5.09e-08 PASS
+    k18 smallm-16x64    0.0935 ms var=  4.1% TF=   0.27 err=1.36e-05 rms=4.47e-07 PASS
+    k19 smallm-32x64    0.1058 ms var=  2.3% TF=   0.24 err=1.36e-05 rms=4.47e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0404 ms measured=0.0421 ms err=3.90% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0404 ms measured=0.0421 ms err=3.90% fastest=True ratio=1.000
+[validate] qkv-m4-n3072-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0600 ms
+    k12 w4gemm-64x64    0.1107 ms var=105.3% TF=   0.45 err=1.36e-05 rms=4.41e-07 PASS
+    k13 w4gemv          0.0600 ms var= 90.2% TF=   0.84 err=1.58e-06 rms=5.21e-08 PASS
+    k14 chunk256        0.0618 ms var= 83.5% TF=   0.81 err=1.17e-06 rms=5.15e-08 PASS
+    k15 chunk512        0.0606 ms var= 67.2% TF=   0.83 err=1.39e-06 rms=5.03e-08 PASS
+    k16 chunk1024       0.0813 ms var= 43.1% TF=   0.62 err=1.58e-06 rms=5.21e-08 PASS
+    k17 chunk2048       0.0805 ms var= 47.2% TF=   0.62 err=1.40e-06 rms=5.19e-08 PASS
+    k18 smallm-16x64    0.0970 ms var= 20.5% TF=   0.52 err=1.36e-05 rms=4.41e-07 PASS
+    k19 smallm-32x64    0.1071 ms var= 16.0% TF=   0.47 err=1.36e-05 rms=4.41e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0584 ms measured=0.0600 ms err=2.60% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0584 ms measured=0.0600 ms err=2.60% fastest=True ratio=1.000
+[validate] qkv-m4-n3072-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0547 ms
+    k13 w4gemv          0.0547 ms var=  2.5% TF=   0.92 err=1.58e-06 rms=5.21e-08 PASS
+    k14 chunk256        0.0609 ms var= 10.8% TF=   0.83 err=1.17e-06 rms=5.15e-08 PASS
+    k15 chunk512        0.0606 ms var=  5.4% TF=   0.83 err=1.39e-06 rms=5.03e-08 PASS
+    k16 chunk1024       0.0682 ms var=  4.9% TF=   0.74 err=1.58e-06 rms=5.21e-08 PASS
+    k17 chunk2048       0.0778 ms var=  3.6% TF=   0.65 err=1.40e-06 rms=5.19e-08 PASS
+    k18 smallm-16x64    0.0937 ms var=  3.3% TF=   0.54 err=1.36e-05 rms=4.41e-07 PASS
+    k19 smallm-32x64    0.1062 ms var=  2.3% TF=   0.47 err=1.36e-05 rms=4.41e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0529 ms measured=0.0547 ms err=3.35% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0529 ms measured=0.0547 ms err=3.35% fastest=True ratio=1.000
+[validate] qkv-m8-n3072-k2048-mode1-transposed: candidates=8 fastest=k15 chunk512 0.0665 ms
+    k12 w4gemm-64x64    0.1108 ms var= 10.9% TF=   0.91 err=1.36e-05 rms=4.53e-07 PASS
+    k13 w4gemv          0.1015 ms var= 13.7% TF=   0.99 err=1.58e-06 rms=5.23e-08 PASS
+    k14 chunk256        0.0712 ms var= 14.2% TF=   1.41 err=1.48e-06 rms=5.27e-08 PASS
+    k15 chunk512        0.0665 ms var= 35.3% TF=   1.51 err=1.56e-06 rms=5.24e-08 PASS
+    k16 chunk1024       0.0834 ms var= 12.4% TF=   1.21 err=1.58e-06 rms=5.23e-08 PASS
+    k17 chunk2048       0.0885 ms var=  9.2% TF=   1.14 err=1.55e-06 rms=5.28e-08 PASS
+    k18 smallm-16x64    0.0989 ms var= 17.4% TF=   1.02 err=1.36e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1076 ms var=  6.6% TF=   0.94 err=1.36e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.1129 ms measured=0.1108 ms err=1.92% fastest=False ratio=1.667
+    planner[allow_experimental]: kid=15 match=exact_measured pred=0.0673 ms measured=0.0665 ms err=1.32% fastest=True ratio=1.000
+[validate] qkv-m8-n3072-k2048-mode1-row_major: candidates=7 fastest=k15 chunk512 0.0659 ms
+    k13 w4gemv          0.0988 ms var=  3.9% TF=   1.02 err=1.58e-06 rms=5.23e-08 PASS
+    k14 chunk256        0.0722 ms var=  9.5% TF=   1.39 err=1.48e-06 rms=5.27e-08 PASS
+    k15 chunk512        0.0659 ms var=  4.6% TF=   1.53 err=1.56e-06 rms=5.24e-08 PASS
+    k16 chunk1024       0.0749 ms var=  6.6% TF=   1.34 err=1.58e-06 rms=5.23e-08 PASS
+    k17 chunk2048       0.0859 ms var=  7.4% TF=   1.17 err=1.55e-06 rms=5.28e-08 PASS
+    k18 smallm-16x64    0.0941 ms var=  6.1% TF=   1.07 err=1.36e-05 rms=4.53e-07 PASS
+    k19 smallm-32x64    0.1075 ms var=  7.4% TF=   0.94 err=1.36e-05 rms=4.53e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=15 match=exact_measured pred=0.0651 ms measured=0.0659 ms err=1.25% fastest=True ratio=1.000
+[validate] qkv-m128-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.1680 ms
+    k12 w4gemm-64x64    0.1680 ms var= 46.9% TF=   9.59 err=2.34e-05 rms=4.69e-07 PASS
+    k18 smallm-16x64    0.3136 ms var= 13.1% TF=   5.14 err=2.34e-05 rms=4.69e-07 PASS
+    k19 smallm-32x64    0.2295 ms var= 12.7% TF=   7.02 err=2.34e-05 rms=4.69e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.1672 ms measured=0.1680 ms err=0.48% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.1672 ms measured=0.1680 ms err=0.48% fastest=True ratio=1.000
+[validate] qkv-m128-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.2563 ms
+    k18 smallm-16x64    0.3916 ms var=  3.5% TF=   4.11 err=2.34e-05 rms=4.69e-07 PASS
+    k19 smallm-32x64    0.2563 ms var=  2.9% TF=   6.28 err=2.34e-05 rms=4.69e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.2543 ms measured=0.2563 ms err=0.77% fastest=True ratio=1.000
+[validate] qkv-m512-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.5080 ms
+    k12 w4gemm-64x64    0.5080 ms var=  1.0% TF=  12.68 err=2.35e-05 rms=4.70e-07 PASS
+    k18 smallm-16x64    0.8521 ms var=  1.0% TF=   7.56 err=2.35e-05 rms=4.70e-07 PASS
+    k19 smallm-32x64    0.6003 ms var=  1.6% TF=  10.73 err=2.35e-05 rms=4.70e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.5102 ms measured=0.5080 ms err=0.44% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.5102 ms measured=0.5080 ms err=0.44% fastest=True ratio=1.000
+[validate] qkv-m512-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.7440 ms
+    k18 smallm-16x64    1.1014 ms var=  2.4% TF=   5.85 err=2.35e-05 rms=4.70e-07 PASS
+    k19 smallm-32x64    0.7440 ms var=  4.4% TF=   8.66 err=2.35e-05 rms=4.70e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.7462 ms measured=0.7440 ms err=0.29% fastest=True ratio=1.000
+[validate] qkv-m2048-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.8615 ms
+    k12 w4gemm-64x64    1.8615 ms var=  3.0% TF=  13.84 err=2.36e-05 rms=4.64e-07 PASS
+    k18 smallm-16x64    3.0419 ms var=  2.1% TF=   8.47 err=2.36e-05 rms=4.64e-07 PASS
+    k19 smallm-32x64    2.0642 ms var=  2.3% TF=  12.48 err=2.36e-05 rms=4.64e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.8873 ms measured=1.8615 ms err=1.39% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.8873 ms measured=1.8615 ms err=1.39% fastest=True ratio=1.000
+[validate] qkv-m2048-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 2.5627 ms
+    k18 smallm-16x64    3.9833 ms var=  0.4% TF=   6.47 err=2.36e-05 rms=4.64e-07 PASS
+    k19 smallm-32x64    2.5627 ms var=  1.2% TF=  10.06 err=2.36e-05 rms=4.64e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=2.5980 ms measured=2.5627 ms err=1.38% fastest=True ratio=1.000
+[validate] qkv-m4096-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 3.6546 ms
+    k12 w4gemm-64x64    3.6546 ms var=  3.3% TF=  14.10 err=2.36e-05 rms=4.57e-07 PASS
+    k18 smallm-16x64    5.9555 ms var=  2.4% TF=   8.65 err=2.36e-05 rms=4.57e-07 PASS
+    k19 smallm-32x64    4.0041 ms var=  1.9% TF=  12.87 err=2.36e-05 rms=4.57e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=3.6819 ms measured=3.6546 ms err=0.75% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=3.6819 ms measured=3.6546 ms err=0.75% fastest=True ratio=1.000
+[validate] qkv-m4096-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 4.9617 ms
+    k18 smallm-16x64    7.8320 ms var=  0.4% TF=   6.58 err=2.36e-05 rms=4.57e-07 PASS
+    k19 smallm-32x64    4.9617 ms var=  2.2% TF=  10.39 err=2.36e-05 rms=4.57e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=5.0279 ms measured=4.9617 ms err=1.33% fastest=True ratio=1.000
+[validate] qkv-m8192-n3072-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 7.5784 ms
+    k12 w4gemm-64x64    7.5784 ms var=  3.9% TF=  13.60 err=2.36e-05 rms=4.51e-07 PASS
+    k18 smallm-16x64   12.0619 ms var=  1.7% TF=   8.55 err=2.36e-05 rms=4.51e-07 PASS
+    k19 smallm-32x64    8.1757 ms var=  2.5% TF=  12.61 err=2.36e-05 rms=4.51e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=7.5801 ms measured=7.5784 ms err=0.02% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=7.5801 ms measured=7.5784 ms err=0.02% fastest=True ratio=1.000
+[validate] qkv-m8192-n3072-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 9.9422 ms
+    k18 smallm-16x64   15.5675 ms var=  0.3% TF=   6.62 err=2.36e-05 rms=4.51e-07 PASS
+    k19 smallm-32x64    9.9422 ms var=  0.6% TF=  10.37 err=2.36e-05 rms=4.51e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=10.0889 ms measured=9.9422 ms err=1.47% fastest=True ratio=1.000
+[validate] finished projection qkv in 8.3s (total candidates so far 85)
+[validate] attn_out-m1-n2048-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0381 ms
+    k12 w4gemm-64x64    0.0836 ms var= 16.8% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k13 w4gemv          0.0381 ms var= 32.5% TF=   0.22 err=6.13e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0438 ms var= 42.1% TF=   0.19 err=4.86e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0467 ms var= 28.1% TF=   0.18 err=4.49e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0469 ms var= 31.7% TF=   0.18 err=6.13e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0573 ms var= 26.2% TF=   0.15 err=4.98e-08 rms=1.10e-07 PASS
+    k18 smallm-16x64    0.0830 ms var= 14.6% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k19 smallm-32x64    0.0903 ms var= 13.5% TF=   0.09 err=3.51e-07 rms=5.78e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0375 ms measured=0.0381 ms err=1.64% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0375 ms measured=0.0381 ms err=1.64% fastest=True ratio=1.000
+[validate] attn_out-m1-n2048-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0344 ms
+    k13 w4gemv          0.0344 ms var= 12.1% TF=   0.24 err=6.13e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0439 ms var=  3.4% TF=   0.19 err=4.86e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0467 ms var=  9.1% TF=   0.18 err=4.49e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0462 ms var=  7.7% TF=   0.18 err=6.13e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0553 ms var=  1.7% TF=   0.15 err=4.98e-08 rms=1.10e-07 PASS
+    k18 smallm-16x64    0.0853 ms var=  3.8% TF=   0.10 err=3.51e-07 rms=5.78e-07 PASS
+    k19 smallm-32x64    0.1124 ms var=  9.0% TF=   0.07 err=3.51e-07 rms=5.78e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0336 ms measured=0.0344 ms err=2.27% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0336 ms measured=0.0344 ms err=2.27% fastest=True ratio=1.000
+[validate] attn_out-m2-n2048-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0401 ms
+    k12 w4gemm-64x64    0.0859 ms var= 16.7% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k13 w4gemv          0.0401 ms var= 34.7% TF=   0.42 err=6.65e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0444 ms var= 32.5% TF=   0.38 err=6.74e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0477 ms var= 29.5% TF=   0.35 err=5.67e-08 rms=1.13e-07 PASS
+    k16 chunk1024       0.0482 ms var= 28.1% TF=   0.35 err=6.65e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0588 ms var= 26.2% TF=   0.29 err=7.34e-08 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.0825 ms var= 13.0% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k19 smallm-32x64    0.0899 ms var= 11.1% TF=   0.19 err=4.74e-07 rms=5.70e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0397 ms measured=0.0401 ms err=1.06% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0397 ms measured=0.0401 ms err=1.06% fastest=True ratio=1.000
+[validate] attn_out-m2-n2048-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0376 ms
+    k13 w4gemv          0.0376 ms var=  9.0% TF=   0.45 err=6.65e-08 rms=1.18e-07 PASS
+    k14 chunk256        0.0440 ms var=  4.6% TF=   0.38 err=6.74e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0473 ms var= 18.7% TF=   0.35 err=5.67e-08 rms=1.13e-07 PASS
+    k16 chunk1024       0.0465 ms var=  5.6% TF=   0.36 err=6.65e-08 rms=1.18e-07 PASS
+    k17 chunk2048       0.0568 ms var=  8.0% TF=   0.30 err=7.34e-08 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.0855 ms var=  6.3% TF=   0.20 err=4.74e-07 rms=5.70e-07 PASS
+    k19 smallm-32x64    0.1149 ms var= 12.9% TF=   0.15 err=4.74e-07 rms=5.70e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0371 ms measured=0.0376 ms err=1.39% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0371 ms measured=0.0376 ms err=1.39% fastest=True ratio=1.000
+[validate] attn_out-m4-n2048-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0452 ms
+    k12 w4gemm-64x64    0.0851 ms var=107.6% TF=   0.39 err=5.20e-07 rms=5.71e-07 PASS
+    k13 w4gemv          0.0497 ms var=136.2% TF=   0.68 err=9.62e-08 rms=1.16e-07 PASS
+    k14 chunk256        0.0452 ms var=131.1% TF=   0.74 err=9.05e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0493 ms var= 89.5% TF=   0.68 err=8.19e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0497 ms var= 74.3% TF=   0.67 err=9.62e-08 rms=1.16e-07 PASS
+    k17 chunk2048       0.0614 ms var= 63.1% TF=   0.55 err=9.10e-08 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.0824 ms var= 34.0% TF=   0.41 err=5.20e-07 rms=5.71e-07 PASS
+    k19 smallm-32x64    0.0903 ms var= 21.9% TF=   0.37 err=5.20e-07 rms=5.71e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0579 ms measured=0.0497 ms err=16.60% fastest=False ratio=1.100
+    planner[allow_experimental]: kid=16 match=exact_measured pred=0.0539 ms measured=0.0497 ms err=8.40% fastest=False ratio=1.101
+[validate] attn_out-m4-n2048-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0449 ms
+    k13 w4gemv          0.0463 ms var= 11.5% TF=   0.72 err=9.62e-08 rms=1.16e-07 PASS
+    k14 chunk256        0.0449 ms var= 12.9% TF=   0.75 err=9.05e-08 rms=1.15e-07 PASS
+    k15 chunk512        0.0492 ms var= 19.1% TF=   0.68 err=8.19e-08 rms=1.14e-07 PASS
+    k16 chunk1024       0.0478 ms var= 28.8% TF=   0.70 err=9.62e-08 rms=1.16e-07 PASS
+    k17 chunk2048       0.0592 ms var= 21.8% TF=   0.57 err=9.10e-08 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.0860 ms var= 14.7% TF=   0.39 err=5.20e-07 rms=5.71e-07 PASS
+    k19 smallm-32x64    0.1153 ms var=  6.3% TF=   0.29 err=5.20e-07 rms=5.71e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0466 ms measured=0.0463 ms err=0.60% fastest=False ratio=1.031
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0441 ms measured=0.0449 ms err=1.84% fastest=True ratio=1.000
+[validate] attn_out-m8-n2048-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0477 ms
+    k12 w4gemm-64x64    0.0853 ms var= 32.3% TF=   0.79 err=5.37e-07 rms=5.60e-07 PASS
+    k13 w4gemv          0.0860 ms var= 27.0% TF=   0.78 err=9.62e-08 rms=1.17e-07 PASS
+    k14 chunk256        0.0477 ms var= 44.0% TF=   1.41 err=9.05e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0523 ms var= 38.8% TF=   1.28 err=8.39e-08 rms=1.17e-07 PASS
+    k16 chunk1024       0.0529 ms var= 37.4% TF=   1.27 err=9.62e-08 rms=1.17e-07 PASS
+    k17 chunk2048       0.0667 ms var= 25.5% TF=   1.01 err=9.10e-08 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.0831 ms var= 18.9% TF=   0.81 err=5.37e-07 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.0903 ms var= 13.1% TF=   0.74 err=5.37e-07 rms=5.60e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.0842 ms measured=0.0853 ms err=1.36% fastest=False ratio=1.790
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0465 ms measured=0.0477 ms err=2.39% fastest=True ratio=1.000
+[validate] attn_out-m8-n2048-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0473 ms
+    k13 w4gemv          0.0887 ms var= 13.2% TF=   0.76 err=9.62e-08 rms=1.17e-07 PASS
+    k14 chunk256        0.0473 ms var=  4.8% TF=   1.42 err=9.05e-08 rms=1.16e-07 PASS
+    k15 chunk512        0.0517 ms var=  3.0% TF=   1.30 err=8.39e-08 rms=1.17e-07 PASS
+    k16 chunk1024       0.0507 ms var=  8.8% TF=   1.32 err=9.62e-08 rms=1.17e-07 PASS
+    k17 chunk2048       0.0646 ms var=  2.2% TF=   1.04 err=9.10e-08 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.0863 ms var=  4.6% TF=   0.78 err=5.37e-07 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.1140 ms var=  7.9% TF=   0.59 err=5.37e-07 rms=5.60e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0466 ms measured=0.0473 ms err=1.51% fastest=True ratio=1.000
+[validate] attn_out-m128-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.1400 ms
+    k12 w4gemm-64x64    0.1400 ms var=108.4% TF=   7.67 err=1.10e-06 rms=5.63e-07 PASS
+    k18 smallm-16x64    0.2489 ms var= 41.2% TF=   4.31 err=1.10e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    0.1598 ms var= 31.4% TF=   6.72 err=1.10e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.1434 ms measured=0.1400 ms err=2.36% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.1434 ms measured=0.1400 ms err=2.36% fastest=True ratio=1.000
+[validate] attn_out-m128-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.1690 ms
+    k18 smallm-16x64    0.2909 ms var=  3.3% TF=   3.69 err=1.10e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    0.1690 ms var=  5.4% TF=   6.35 err=1.10e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.1694 ms measured=0.1690 ms err=0.24% fastest=True ratio=1.000
+[validate] attn_out-m512-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3568 ms
+    k12 w4gemm-64x64    0.3568 ms var= 10.8% TF=  12.04 err=1.10e-06 rms=5.60e-07 PASS
+    k18 smallm-16x64    0.6103 ms var=  9.2% TF=   7.04 err=1.10e-06 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.4372 ms var=  8.0% TF=   9.82 err=1.10e-06 rms=5.60e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.3593 ms measured=0.3568 ms err=0.72% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.3593 ms measured=0.3568 ms err=0.72% fastest=True ratio=1.000
+[validate] attn_out-m512-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5136 ms
+    k18 smallm-16x64    0.7710 ms var=  2.8% TF=   5.57 err=1.10e-06 rms=5.60e-07 PASS
+    k19 smallm-32x64    0.5136 ms var=  1.4% TF=   8.36 err=1.10e-06 rms=5.60e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.5144 ms measured=0.5136 ms err=0.16% fastest=True ratio=1.000
+[validate] attn_out-m2048-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2610 ms
+    k12 w4gemm-64x64    1.2610 ms var=  1.3% TF=  13.62 err=1.22e-06 rms=5.63e-07 PASS
+    k18 smallm-16x64    2.0579 ms var=  1.3% TF=   8.35 err=1.22e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    1.4157 ms var=  2.2% TF=  12.14 err=1.22e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.2441 ms measured=1.2610 ms err=1.34% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.2441 ms measured=1.2610 ms err=1.34% fastest=True ratio=1.000
+[validate] attn_out-m2048-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7563 ms
+    k18 smallm-16x64    2.6574 ms var=  1.1% TF=   6.46 err=1.22e-06 rms=5.63e-07 PASS
+    k19 smallm-32x64    1.7563 ms var=  4.8% TF=   9.78 err=1.22e-06 rms=5.63e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=1.7541 ms measured=1.7563 ms err=0.12% fastest=True ratio=1.000
+[validate] attn_out-m4096-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 2.4680 ms
+    k12 w4gemm-64x64    2.4680 ms var=  2.6% TF=  13.92 err=1.22e-06 rms=5.62e-07 PASS
+    k18 smallm-16x64    3.9921 ms var=  0.9% TF=   8.61 err=1.22e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    2.7178 ms var=  1.3% TF=  12.64 err=1.22e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=2.4667 ms measured=2.4680 ms err=0.05% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=2.4667 ms measured=2.4680 ms err=0.05% fastest=True ratio=1.000
+[validate] attn_out-m4096-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 3.3216 ms
+    k18 smallm-16x64    5.1511 ms var=  1.1% TF=   6.67 err=1.22e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    3.3216 ms var=  2.4% TF=  10.34 err=1.22e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=3.3239 ms measured=3.3216 ms err=0.07% fastest=True ratio=1.000
+[validate] attn_out-m8192-n2048-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 4.9334 ms
+    k12 w4gemm-64x64    4.9334 ms var=  3.6% TF=  13.93 err=1.49e-06 rms=5.62e-07 PASS
+    k18 smallm-16x64    8.0264 ms var=  2.4% TF=   8.56 err=1.49e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    5.4264 ms var=  2.2% TF=  12.66 err=1.49e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=4.9534 ms measured=4.9334 ms err=0.41% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=4.9534 ms measured=4.9334 ms err=0.41% fastest=True ratio=1.000
+[validate] attn_out-m8192-n2048-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.5995 ms
+    k18 smallm-16x64   10.2167 ms var=  0.4% TF=   6.73 err=1.49e-06 rms=5.62e-07 PASS
+    k19 smallm-32x64    6.5995 ms var=  1.2% TF=  10.41 err=1.49e-06 rms=5.62e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=6.6333 ms measured=6.5995 ms err=0.51% fastest=True ratio=1.000
+[validate] finished projection attn_out in 14.1s (total candidates so far 170)
+[validate] gate-m1-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0761 ms
+    k12 w4gemm-64x64    0.2103 ms var= 10.4% TF=   0.16 err=1.10e-06 rms=5.50e-07 PASS
+    k13 w4gemv          0.0761 ms var=  7.6% TF=   0.44 err=1.87e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0783 ms var=  3.7% TF=   0.43 err=1.43e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0926 ms var=  7.1% TF=   0.36 err=1.49e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1190 ms var=  4.0% TF=   0.28 err=1.87e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1294 ms var=  3.3% TF=   0.26 err=1.49e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.1471 ms var=  2.8% TF=   0.23 err=1.10e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.1914 ms var=  4.0% TF=   0.18 err=1.10e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0756 ms measured=0.0761 ms err=0.57% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0756 ms measured=0.0761 ms err=0.57% fastest=True ratio=1.000
+[validate] gate-m1-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0455 ms
+    k13 w4gemv          0.0455 ms var= 82.0% TF=   0.74 err=1.87e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0789 ms var= 38.4% TF=   0.43 err=1.43e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0920 ms var= 35.8% TF=   0.36 err=1.49e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.0951 ms var= 24.2% TF=   0.35 err=1.87e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1241 ms var= 20.5% TF=   0.27 err=1.49e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.2065 ms var= 11.2% TF=   0.16 err=1.10e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.2502 ms var=  7.2% TF=   0.13 err=1.10e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0441 ms measured=0.0455 ms err=3.05% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0441 ms measured=0.0455 ms err=3.05% fastest=True ratio=1.000
+[validate] gate-m2-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0804 ms
+    k12 w4gemm-64x64    0.2114 ms var=  8.6% TF=   0.32 err=1.10e-06 rms=5.56e-07 PASS
+    k13 w4gemv          0.0804 ms var= 13.6% TF=   0.83 err=1.95e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0806 ms var= 15.4% TF=   0.83 err=1.70e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.0958 ms var=  8.9% TF=   0.70 err=2.17e-07 rms=1.13e-07 PASS
+    k16 chunk1024       0.1212 ms var=  7.0% TF=   0.55 err=1.95e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1344 ms var=  2.9% TF=   0.50 err=1.70e-07 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.1468 ms var=  4.8% TF=   0.46 err=1.10e-06 rms=5.56e-07 PASS
+    k19 smallm-32x64    0.1915 ms var=  1.2% TF=   0.35 err=1.10e-06 rms=5.56e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0831 ms measured=0.0804 ms err=3.41% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0814 ms measured=0.0806 ms err=1.03% fastest=False ratio=1.003
+[validate] gate-m2-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0503 ms
+    k13 w4gemv          0.0503 ms var= 16.3% TF=   1.33 err=1.95e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0808 ms var= 20.4% TF=   0.83 err=1.70e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.0947 ms var= 13.1% TF=   0.71 err=2.17e-07 rms=1.13e-07 PASS
+    k16 chunk1024       0.0987 ms var= 10.2% TF=   0.68 err=1.95e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1288 ms var=  4.8% TF=   0.52 err=1.70e-07 rms=1.16e-07 PASS
+    k18 smallm-16x64    0.2037 ms var=  5.5% TF=   0.33 err=1.10e-06 rms=5.56e-07 PASS
+    k19 smallm-32x64    0.2481 ms var=  5.5% TF=   0.27 err=1.10e-06 rms=5.56e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0498 ms measured=0.0503 ms err=1.02% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0498 ms measured=0.0503 ms err=1.02% fastest=True ratio=1.000
+[validate] gate-m4-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0850 ms
+    k12 w4gemm-64x64    0.2118 ms var= 10.6% TF=   0.63 err=1.25e-06 rms=5.47e-07 PASS
+    k13 w4gemv          0.0920 ms var= 22.5% TF=   1.46 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0850 ms var= 14.9% TF=   1.58 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1015 ms var= 15.5% TF=   1.32 err=2.17e-07 rms=1.10e-07 PASS
+    k16 chunk1024       0.1252 ms var=  6.6% TF=   1.07 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1434 ms var=  4.4% TF=   0.94 err=1.70e-07 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.1493 ms var=  7.2% TF=   0.90 err=1.25e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.1895 ms var=  5.0% TF=   0.71 err=1.25e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0913 ms measured=0.0920 ms err=0.83% fastest=False ratio=1.082
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0841 ms measured=0.0850 ms err=1.11% fastest=True ratio=1.000
+[validate] gate-m4-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0714 ms
+    k13 w4gemv          0.0714 ms var=  9.3% TF=   1.88 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0838 ms var=  1.9% TF=   1.60 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1008 ms var=  4.4% TF=   1.33 err=2.17e-07 rms=1.10e-07 PASS
+    k16 chunk1024       0.1049 ms var=  1.5% TF=   1.28 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1383 ms var=  2.3% TF=   0.97 err=1.70e-07 rms=1.14e-07 PASS
+    k18 smallm-16x64    0.2060 ms var=  1.5% TF=   0.65 err=1.25e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.2523 ms var=  5.4% TF=   0.53 err=1.25e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0724 ms measured=0.0714 ms err=1.29% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0724 ms measured=0.0714 ms err=1.29% fastest=True ratio=1.000
+[validate] gate-m8-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0974 ms
+    k12 w4gemm-64x64    0.2115 ms var=  5.6% TF=   1.27 err=1.46e-06 rms=5.50e-07 PASS
+    k13 w4gemv          0.1605 ms var=  2.6% TF=   1.67 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0974 ms var=  2.6% TF=   2.76 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1101 ms var=  3.6% TF=   2.44 err=2.42e-07 rms=1.12e-07 PASS
+    k16 chunk1024       0.1290 ms var=  2.7% TF=   2.08 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1630 ms var=  3.2% TF=   1.65 err=2.20e-07 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.1495 ms var=  4.8% TF=   1.80 err=1.46e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.1901 ms var=  4.2% TF=   1.41 err=1.46e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.2122 ms measured=0.2115 ms err=0.30% fastest=False ratio=2.173
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0972 ms measured=0.0974 ms err=0.16% fastest=True ratio=1.000
+[validate] gate-m8-n8192-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0961 ms
+    k13 w4gemv          0.1547 ms var=  9.4% TF=   1.74 err=1.98e-07 rms=1.13e-07 PASS
+    k14 chunk256        0.0961 ms var= 14.6% TF=   2.79 err=2.63e-07 rms=1.12e-07 PASS
+    k15 chunk512        0.1091 ms var=  4.8% TF=   2.46 err=2.42e-07 rms=1.12e-07 PASS
+    k16 chunk1024       0.1201 ms var= 18.2% TF=   2.24 err=1.98e-07 rms=1.13e-07 PASS
+    k17 chunk2048       0.1559 ms var= 14.4% TF=   1.72 err=2.20e-07 rms=1.15e-07 PASS
+    k18 smallm-16x64    0.2096 ms var=  8.7% TF=   1.28 err=1.46e-06 rms=5.50e-07 PASS
+    k19 smallm-32x64    0.2506 ms var=  5.9% TF=   1.07 err=1.46e-06 rms=5.50e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0960 ms measured=0.0961 ms err=0.15% fastest=True ratio=1.000
+[validate] gate-m128-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3520 ms
+    k12 w4gemm-64x64    0.3520 ms var=  1.7% TF=  12.20 err=3.76e-06 rms=5.44e-07 PASS
+    k18 smallm-16x64    0.6113 ms var=  3.0% TF=   7.03 err=3.76e-06 rms=5.44e-07 PASS
+    k19 smallm-32x64    0.4320 ms var=  2.2% TF=   9.94 err=3.76e-06 rms=5.44e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.3508 ms measured=0.3520 ms err=0.35% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.3508 ms measured=0.3520 ms err=0.35% fastest=True ratio=1.000
+[validate] gate-m128-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5152 ms
+    k18 smallm-16x64    0.7907 ms var=  1.1% TF=   5.43 err=3.76e-06 rms=5.44e-07 PASS
+    k19 smallm-32x64    0.5152 ms var=  1.4% TF=   8.34 err=3.76e-06 rms=5.44e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.5117 ms measured=0.5152 ms err=0.67% fastest=True ratio=1.000
+[validate] gate-m512-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2894 ms
+    k12 w4gemm-64x64    1.2894 ms var=  2.8% TF=  13.32 err=3.76e-06 rms=5.38e-07 PASS
+    k18 smallm-16x64    2.0968 ms var=  2.5% TF=   8.19 err=3.76e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    1.4256 ms var=  1.7% TF=  12.05 err=3.76e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.2875 ms measured=1.2894 ms err=0.15% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.2875 ms measured=1.2894 ms err=0.15% fastest=True ratio=1.000
+[validate] gate-m512-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7726 ms
+    k18 smallm-16x64    2.7426 ms var=  1.4% TF=   6.26 err=3.76e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    1.7726 ms var=  2.1% TF=   9.69 err=3.76e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=1.7674 ms measured=1.7726 ms err=0.29% fastest=True ratio=1.000
+[validate] gate-m2048-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0519 ms
+    k12 w4gemm-64x64    5.0519 ms var=  4.1% TF=  13.60 err=5.39e-06 rms=5.34e-07 PASS
+    k18 smallm-16x64    8.0056 ms var=  1.6% TF=   8.58 err=5.39e-06 rms=5.34e-07 PASS
+    k19 smallm-32x64    5.4531 ms var=  2.6% TF=  12.60 err=5.39e-06 rms=5.34e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=5.0537 ms measured=5.0519 ms err=0.04% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=5.0537 ms measured=5.0519 ms err=0.04% fastest=True ratio=1.000
+[validate] gate-m2048-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.5642 ms
+    k18 smallm-16x64   10.5088 ms var=  0.3% TF=   6.54 err=5.39e-06 rms=5.34e-07 PASS
+    k19 smallm-32x64    6.5642 ms var=  1.4% TF=  10.47 err=5.39e-06 rms=5.34e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=6.5636 ms measured=6.5642 ms err=0.01% fastest=True ratio=1.000
+[validate] gate-m4096-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 10.1005 ms
+    k12 w4gemm-64x64   10.1005 ms var=  4.4% TF=  13.61 err=5.39e-06 rms=5.32e-07 PASS
+    k18 smallm-16x64   15.9932 ms var=  1.7% TF=   8.59 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   10.8779 ms var=  2.7% TF=  12.63 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=10.0954 ms measured=10.1005 ms err=0.05% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=10.0954 ms measured=10.1005 ms err=0.05% fastest=True ratio=1.000
+[validate] gate-m4096-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 13.0701 ms
+    k18 smallm-16x64   20.9377 ms var=  0.4% TF=   6.56 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   13.0701 ms var=  1.0% TF=  10.52 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=13.1422 ms measured=13.0701 ms err=0.55% fastest=True ratio=1.000
+[validate] gate-m8192-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 20.0968 ms
+    k12 w4gemm-64x64   20.0968 ms var=  0.2% TF=  13.68 err=5.39e-06 rms=5.32e-07 PASS
+    k18 smallm-16x64   31.8016 ms var=  0.3% TF=   8.64 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   21.7772 ms var=  0.2% TF=  12.62 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=20.1221 ms measured=20.0968 ms err=0.13% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=20.1221 ms measured=20.0968 ms err=0.13% fastest=True ratio=1.000
+[validate] gate-m8192-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 26.1718 ms
+    k18 smallm-16x64   41.7012 ms var=  0.4% TF=   6.59 err=5.39e-06 rms=5.32e-07 PASS
+    k19 smallm-32x64   26.1718 ms var=  1.0% TF=  10.50 err=5.39e-06 rms=5.32e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=26.1616 ms measured=26.1718 ms err=0.04% fastest=True ratio=1.000
+[validate] finished projection gate in 35.0s (total candidates so far 255)
+[validate] up-m1-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0766 ms
+    k12 w4gemm-64x64    0.2117 ms var=  5.4% TF=   0.16 err=7.35e-07 rms=5.40e-07 PASS
+    k13 w4gemv          0.0766 ms var=  6.3% TF=   0.44 err=1.23e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0796 ms var=  4.5% TF=   0.42 err=1.44e-07 rms=1.14e-07 PASS
+    k15 chunk512        0.0937 ms var=  5.6% TF=   0.36 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1210 ms var=  2.6% TF=   0.28 err=1.23e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1302 ms var=  2.5% TF=   0.26 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1484 ms var=  3.7% TF=   0.23 err=7.35e-07 rms=5.40e-07 PASS
+    k19 smallm-32x64    0.1919 ms var=  5.3% TF=   0.17 err=7.35e-07 rms=5.40e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0756 ms measured=0.0766 ms err=1.32% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0756 ms measured=0.0766 ms err=1.32% fastest=True ratio=1.000
+[validate] up-m1-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0447 ms
+    k13 w4gemv          0.0447 ms var= 31.0% TF=   0.75 err=1.23e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0798 ms var= 30.0% TF=   0.42 err=1.44e-07 rms=1.14e-07 PASS
+    k15 chunk512        0.0936 ms var= 25.4% TF=   0.36 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.0954 ms var= 25.0% TF=   0.35 err=1.23e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1246 ms var= 20.0% TF=   0.27 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2076 ms var= 14.9% TF=   0.16 err=7.35e-07 rms=5.40e-07 PASS
+    k19 smallm-32x64    0.2537 ms var= 16.7% TF=   0.13 err=7.35e-07 rms=5.40e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0441 ms measured=0.0447 ms err=1.27% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0441 ms measured=0.0447 ms err=1.27% fastest=True ratio=1.000
+[validate] up-m2-n8192-k2048-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0798 ms
+    k12 w4gemm-64x64    0.2116 ms var=  5.3% TF=   0.32 err=8.81e-07 rms=5.45e-07 PASS
+    k13 w4gemv          0.0798 ms var=  6.2% TF=   0.84 err=1.23e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0814 ms var=  5.5% TF=   0.82 err=1.45e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0956 ms var=  4.7% TF=   0.70 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1207 ms var=  4.9% TF=   0.56 err=1.23e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1340 ms var=  1.3% TF=   0.50 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1476 ms var=  6.1% TF=   0.45 err=8.81e-07 rms=5.45e-07 PASS
+    k19 smallm-32x64    0.1907 ms var=  3.2% TF=   0.35 err=8.81e-07 rms=5.45e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0831 ms measured=0.0798 ms err=4.14% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0814 ms measured=0.0814 ms err=0.05% fastest=False ratio=1.020
+[validate] up-m2-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0499 ms
+    k13 w4gemv          0.0499 ms var= 21.0% TF=   1.35 err=1.23e-07 rms=1.17e-07 PASS
+    k14 chunk256        0.0816 ms var= 10.3% TF=   0.82 err=1.45e-07 rms=1.16e-07 PASS
+    k15 chunk512        0.0944 ms var= 12.0% TF=   0.71 err=1.20e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.0988 ms var=  4.7% TF=   0.68 err=1.23e-07 rms=1.17e-07 PASS
+    k17 chunk2048       0.1306 ms var=  6.6% TF=   0.51 err=1.11e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2081 ms var= 11.4% TF=   0.32 err=8.81e-07 rms=5.45e-07 PASS
+    k19 smallm-32x64    0.2538 ms var=  6.5% TF=   0.26 err=8.81e-07 rms=5.45e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0498 ms measured=0.0499 ms err=0.12% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0498 ms measured=0.0499 ms err=0.12% fastest=True ratio=1.000
+[validate] up-m4-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0900 ms
+    k12 w4gemm-64x64    0.2161 ms var=  7.1% TF=   0.62 err=1.04e-06 rms=5.42e-07 PASS
+    k13 w4gemv          0.0991 ms var= 11.7% TF=   1.35 err=1.25e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0900 ms var= 10.4% TF=   1.49 err=1.45e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1053 ms var= 12.0% TF=   1.27 err=1.20e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1298 ms var= 13.5% TF=   1.03 err=1.25e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1459 ms var= 11.9% TF=   0.92 err=1.22e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.1549 ms var=  6.2% TF=   0.87 err=1.04e-06 rms=5.42e-07 PASS
+    k19 smallm-32x64    0.1946 ms var= 16.3% TF=   0.69 err=1.04e-06 rms=5.42e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0913 ms measured=0.0991 ms err=7.94% fastest=False ratio=1.101
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0841 ms measured=0.0900 ms err=6.58% fastest=True ratio=1.000
+[validate] up-m4-n8192-k2048-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0716 ms
+    k13 w4gemv          0.0716 ms var= 35.1% TF=   1.88 err=1.25e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0842 ms var= 42.6% TF=   1.59 err=1.45e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1008 ms var= 23.6% TF=   1.33 err=1.20e-07 rms=1.14e-07 PASS
+    k16 chunk1024       0.1052 ms var= 15.2% TF=   1.28 err=1.25e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1403 ms var= 16.0% TF=   0.96 err=1.22e-07 rms=1.17e-07 PASS
+    k18 smallm-16x64    0.2081 ms var= 11.5% TF=   0.64 err=1.04e-06 rms=5.42e-07 PASS
+    k19 smallm-32x64    0.2549 ms var= 12.1% TF=   0.53 err=1.04e-06 rms=5.42e-07 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0724 ms measured=0.0716 ms err=1.13% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0724 ms measured=0.0716 ms err=1.13% fastest=True ratio=1.000
+[validate] up-m8-n8192-k2048-mode1-transposed: candidates=8 fastest=k14 chunk256 0.0960 ms
+    k12 w4gemm-64x64    0.2116 ms var=  8.2% TF=   1.27 err=1.44e-06 rms=5.49e-07 PASS
+    k13 w4gemv          0.1594 ms var=  4.8% TF=   1.68 err=1.54e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0960 ms var= 11.6% TF=   2.80 err=1.52e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1089 ms var= 14.2% TF=   2.46 err=2.46e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1280 ms var=  1.9% TF=   2.10 err=1.54e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1607 ms var=  8.2% TF=   1.67 err=1.47e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.1504 ms var=  5.3% TF=   1.78 err=1.44e-06 rms=5.49e-07 PASS
+    k19 smallm-32x64    0.1945 ms var=  8.2% TF=   1.38 err=1.44e-06 rms=5.49e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.2122 ms measured=0.2116 ms err=0.28% fastest=False ratio=2.205
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0972 ms measured=0.0960 ms err=1.30% fastest=True ratio=1.000
+[validate] up-m8-n8192-k2048-mode1-row_major: candidates=7 fastest=k14 chunk256 0.0983 ms
+    k13 w4gemv          0.1561 ms var=  7.2% TF=   1.72 err=1.54e-07 rms=1.16e-07 PASS
+    k14 chunk256        0.0983 ms var= 21.9% TF=   2.73 err=1.52e-07 rms=1.15e-07 PASS
+    k15 chunk512        0.1105 ms var= 18.3% TF=   2.43 err=2.46e-07 rms=1.15e-07 PASS
+    k16 chunk1024       0.1204 ms var= 16.0% TF=   2.23 err=1.54e-07 rms=1.16e-07 PASS
+    k17 chunk2048       0.1561 ms var= 11.4% TF=   1.72 err=1.47e-07 rms=1.18e-07 PASS
+    k18 smallm-16x64    0.2104 ms var=  8.0% TF=   1.28 err=1.44e-06 rms=5.49e-07 PASS
+    k19 smallm-32x64    0.2566 ms var=  7.0% TF=   1.05 err=1.44e-06 rms=5.49e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.0960 ms measured=0.0983 ms err=2.31% fastest=True ratio=1.000
+[validate] up-m128-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.3512 ms
+    k12 w4gemm-64x64    0.3512 ms var=  5.4% TF=  12.23 err=2.06e-06 rms=5.47e-07 PASS
+    k18 smallm-16x64    0.6116 ms var=  0.5% TF=   7.02 err=2.06e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.4311 ms var=  1.3% TF=   9.96 err=2.06e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.3508 ms measured=0.3512 ms err=0.13% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.3508 ms measured=0.3512 ms err=0.13% fastest=True ratio=1.000
+[validate] up-m128-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.5138 ms
+    k18 smallm-16x64    0.7906 ms var=  0.7% TF=   5.43 err=2.06e-06 rms=5.47e-07 PASS
+    k19 smallm-32x64    0.5138 ms var=  1.3% TF=   8.36 err=2.06e-06 rms=5.47e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.5117 ms measured=0.5138 ms err=0.41% fastest=True ratio=1.000
+[validate] up-m512-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.2860 ms
+    k12 w4gemm-64x64    1.2860 ms var=  3.4% TF=  13.36 err=2.06e-06 rms=5.39e-07 PASS
+    k18 smallm-16x64    2.0925 ms var=  1.9% TF=   8.21 err=2.06e-06 rms=5.39e-07 PASS
+    k19 smallm-32x64    1.4122 ms var=  1.6% TF=  12.17 err=2.06e-06 rms=5.39e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.2875 ms measured=1.2860 ms err=0.12% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.2875 ms measured=1.2860 ms err=0.12% fastest=True ratio=1.000
+[validate] up-m512-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 1.7618 ms
+    k18 smallm-16x64    2.7274 ms var=  1.6% TF=   6.30 err=2.06e-06 rms=5.39e-07 PASS
+    k19 smallm-32x64    1.7618 ms var=  2.0% TF=   9.75 err=2.06e-06 rms=5.39e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=1.7674 ms measured=1.7618 ms err=0.32% fastest=True ratio=1.000
+[validate] up-m2048-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0513 ms
+    k12 w4gemm-64x64    5.0513 ms var=  4.1% TF=  13.60 err=2.45e-06 rms=5.38e-07 PASS
+    k18 smallm-16x64    8.0014 ms var=  1.8% TF=   8.59 err=2.45e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    5.4480 ms var=  2.9% TF=  12.61 err=2.45e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=5.0537 ms measured=5.0513 ms err=0.05% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=5.0537 ms measured=5.0513 ms err=0.05% fastest=True ratio=1.000
+[validate] up-m2048-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.5690 ms
+    k18 smallm-16x64   10.5131 ms var=  1.3% TF=   6.54 err=2.45e-06 rms=5.38e-07 PASS
+    k19 smallm-32x64    6.5690 ms var=  2.7% TF=  10.46 err=2.45e-06 rms=5.38e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=6.5636 ms measured=6.5690 ms err=0.08% fastest=True ratio=1.000
+[validate] up-m4096-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 10.0902 ms
+    k12 w4gemm-64x64   10.0902 ms var=  4.4% TF=  13.62 err=2.67e-06 rms=5.37e-07 PASS
+    k18 smallm-16x64   16.0068 ms var=  1.8% TF=   8.59 err=2.67e-06 rms=5.37e-07 PASS
+    k19 smallm-32x64   10.8750 ms var=  3.0% TF=  12.64 err=2.67e-06 rms=5.37e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=10.0954 ms measured=10.0902 ms err=0.05% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=10.0954 ms measured=10.0902 ms err=0.05% fastest=True ratio=1.000
+[validate] up-m4096-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 13.1194 ms
+    k18 smallm-16x64   20.9037 ms var=  0.3% TF=   6.57 err=2.67e-06 rms=5.37e-07 PASS
+    k19 smallm-32x64   13.1194 ms var=  1.5% TF=  10.48 err=2.67e-06 rms=5.37e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=13.1422 ms measured=13.1194 ms err=0.17% fastest=True ratio=1.000
+[validate] up-m8192-n8192-k2048-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 20.3318 ms
+    k12 w4gemm-64x64   20.3318 ms var=  1.0% TF=  13.52 err=2.67e-06 rms=5.35e-07 PASS
+    k18 smallm-16x64   32.2024 ms var=  2.1% TF=   8.54 err=2.67e-06 rms=5.35e-07 PASS
+    k19 smallm-32x64   22.0194 ms var=  1.3% TF=  12.48 err=2.67e-06 rms=5.35e-07 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=20.1221 ms measured=20.3318 ms err=1.03% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=20.1221 ms measured=20.3318 ms err=1.03% fastest=True ratio=1.000
+[validate] up-m8192-n8192-k2048-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 26.1781 ms
+    k18 smallm-16x64   41.6900 ms var=  0.5% TF=   6.59 err=2.67e-06 rms=5.35e-07 PASS
+    k19 smallm-32x64   26.1781 ms var=  1.0% TF=  10.50 err=2.67e-06 rms=5.35e-07 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=26.1616 ms measured=26.1781 ms err=0.06% fastest=True ratio=1.000
+[validate] finished projection up in 56.3s (total candidates so far 340)
+[validate] down-m1-n2048-k8192-mode1-transposed: candidates=8 fastest=k13 w4gemv 0.0941 ms
+    k12 w4gemm-64x64    0.2665 ms var=  6.3% TF=   0.13 err=2.99e-06 rms=1.08e-06 PASS
+    k13 w4gemv          0.0941 ms var=  4.9% TF=   0.36 err=2.71e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.0987 ms var=  3.8% TF=   0.34 err=2.99e-07 rms=2.02e-07 PASS
+    k15 chunk512        0.1075 ms var=  4.2% TF=   0.31 err=2.37e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.1195 ms var= 12.4% TF=   0.28 err=2.71e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1409 ms var=  8.5% TF=   0.24 err=3.02e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.2916 ms var=  6.2% TF=   0.12 err=2.99e-06 rms=1.08e-06 PASS
+    k19 smallm-32x64    0.3255 ms var=  7.6% TF=   0.10 err=2.99e-06 rms=1.08e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0913 ms measured=0.0941 ms err=2.92% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0913 ms measured=0.0941 ms err=2.92% fastest=True ratio=1.000
+[validate] down-m1-n2048-k8192-mode1-row_major: candidates=7 fastest=k13 w4gemv 0.0645 ms
+    k13 w4gemv          0.0645 ms var= 19.7% TF=   0.52 err=2.71e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1003 ms var= 10.3% TF=   0.33 err=2.99e-07 rms=2.02e-07 PASS
+    k15 chunk512        0.1117 ms var= 17.1% TF=   0.30 err=2.37e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.0969 ms var= 16.8% TF=   0.35 err=2.71e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1368 ms var=  6.9% TF=   0.25 err=3.02e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3087 ms var=  6.7% TF=   0.11 err=2.99e-06 rms=1.08e-06 PASS
+    k19 smallm-32x64    0.3524 ms var=  4.6% TF=   0.10 err=2.99e-06 rms=1.08e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0624 ms measured=0.0645 ms err=3.26% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=13 match=exact_measured pred=0.0624 ms measured=0.0645 ms err=3.26% fastest=True ratio=1.000
+[validate] down-m2-n2048-k8192-mode1-transposed: candidates=8 fastest=k14 chunk256 0.1032 ms
+    k12 w4gemm-64x64    0.2687 ms var=  4.4% TF=   0.25 err=2.99e-06 rms=1.10e-06 PASS
+    k13 w4gemv          0.1216 ms var=  4.7% TF=   0.55 err=3.12e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1032 ms var= 19.9% TF=   0.65 err=2.99e-07 rms=1.98e-07 PASS
+    k15 chunk512        0.1182 ms var= 17.9% TF=   0.57 err=2.73e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.1222 ms var= 16.4% TF=   0.55 err=3.12e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1510 ms var= 13.0% TF=   0.44 err=3.05e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.2908 ms var=  7.4% TF=   0.23 err=2.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.3266 ms var=  6.5% TF=   0.21 err=2.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.1214 ms measured=0.1216 ms err=0.15% fastest=False ratio=1.178
+    planner[allow_experimental]: kid=14 match=exact_measured pred=0.1108 ms measured=0.1032 ms err=7.34% fastest=True ratio=1.000
+[validate] down-m2-n2048-k8192-mode1-row_major: candidates=7 fastest=k16 chunk1024 0.0999 ms
+    k13 w4gemv          0.1017 ms var=  4.7% TF=   0.66 err=3.12e-07 rms=1.95e-07 PASS
+    k14 chunk256        0.1056 ms var= 10.0% TF=   0.64 err=2.99e-07 rms=1.98e-07 PASS
+    k15 chunk512        0.1245 ms var= 12.8% TF=   0.54 err=2.73e-07 rms=1.92e-07 PASS
+    k16 chunk1024       0.0999 ms var=  6.7% TF=   0.67 err=3.12e-07 rms=1.95e-07 PASS
+    k17 chunk2048       0.1482 ms var=  5.3% TF=   0.45 err=3.05e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3122 ms var= 14.4% TF=   0.21 err=2.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.3580 ms var=  6.2% TF=   0.19 err=2.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.0997 ms measured=0.1017 ms err=2.00% fastest=False ratio=1.019
+    planner[allow_experimental]: kid=16 match=exact_measured pred=0.0996 ms measured=0.0999 ms err=0.24% fastest=True ratio=1.000
+[validate] down-m4-n2048-k8192-mode1-transposed: candidates=8 fastest=k16 chunk1024 0.1313 ms
+    k12 w4gemm-64x64    0.2677 ms var=  1.9% TF=   0.50 err=2.99e-06 rms=1.09e-06 PASS
+    k13 w4gemv          0.3743 ms var=  1.2% TF=   0.36 err=3.12e-07 rms=1.96e-07 PASS
+    k14 chunk256        0.1470 ms var= 13.9% TF=   0.91 err=2.99e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1315 ms var=  6.0% TF=   1.02 err=3.11e-07 rms=1.95e-07 PASS
+    k16 chunk1024       0.1313 ms var=  5.5% TF=   1.02 err=3.12e-07 rms=1.96e-07 PASS
+    k17 chunk2048       0.1685 ms var=  1.3% TF=   0.80 err=3.44e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.2928 ms var=  3.2% TF=   0.46 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3284 ms var=  3.5% TF=   0.41 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.3738 ms measured=0.3743 ms err=0.12% fastest=False ratio=2.851
+    planner[allow_experimental]: kid=15 match=exact_measured pred=0.1307 ms measured=0.1315 ms err=0.59% fastest=False ratio=1.002
+[validate] down-m4-n2048-k8192-mode1-row_major: candidates=7 fastest=k16 chunk1024 0.1060 ms
+    k13 w4gemv          0.3938 ms var=  3.0% TF=   0.34 err=3.12e-07 rms=1.96e-07 PASS
+    k14 chunk256        0.1382 ms var= 10.0% TF=   0.97 err=2.99e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1316 ms var=  6.0% TF=   1.02 err=3.11e-07 rms=1.95e-07 PASS
+    k16 chunk1024       0.1060 ms var=  4.1% TF=   1.27 err=3.12e-07 rms=1.96e-07 PASS
+    k17 chunk2048       0.1641 ms var=  2.6% TF=   0.82 err=3.44e-07 rms=1.97e-07 PASS
+    k18 smallm-16x64    0.3107 ms var= 12.8% TF=   0.43 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3524 ms var=  8.5% TF=   0.38 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=13 match=exact_measured pred=0.3627 ms measured=0.3938 ms err=7.91% fastest=False ratio=3.715
+    planner[allow_experimental]: kid=16 match=exact_measured pred=0.1067 ms measured=0.1060 ms err=0.66% fastest=True ratio=1.000
+[validate] down-m8-n2048-k8192-mode1-transposed: candidates=7 fastest=k16 chunk1024 0.1407 ms
+    k12 w4gemm-64x64    0.2686 ms var=  1.7% TF=   1.00 err=2.99e-06 rms=1.09e-06 PASS
+    k14 chunk256        0.1490 ms var=  3.3% TF=   1.80 err=3.53e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1437 ms var=  5.1% TF=   1.87 err=4.34e-07 rms=1.96e-07 PASS
+    k16 chunk1024       0.1407 ms var=  2.6% TF=   1.91 err=3.12e-07 rms=1.98e-07 PASS
+    k17 chunk2048       0.2095 ms var=  4.4% TF=   1.28 err=4.47e-07 rms=1.99e-07 PASS
+    k18 smallm-16x64    0.2961 ms var=  2.4% TF=   0.91 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3303 ms var=  2.4% TF=   0.81 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.2700 ms measured=0.2686 ms err=0.52% fastest=False ratio=1.909
+    planner[allow_experimental]: kid=16 match=exact_measured pred=0.1399 ms measured=0.1407 ms err=0.56% fastest=True ratio=1.000
+[validate] down-m8-n2048-k8192-mode1-row_major: candidates=6 fastest=k16 chunk1024 0.1269 ms
+    k14 chunk256        0.1552 ms var=  4.3% TF=   1.73 err=3.53e-07 rms=1.99e-07 PASS
+    k15 chunk512        0.1534 ms var=  8.6% TF=   1.75 err=4.34e-07 rms=1.96e-07 PASS
+    k16 chunk1024       0.1269 ms var=  9.1% TF=   2.11 err=3.12e-07 rms=1.98e-07 PASS
+    k17 chunk2048       0.2062 ms var= 13.5% TF=   1.30 err=4.47e-07 rms=1.99e-07 PASS
+    k18 smallm-16x64    0.3144 ms var= 14.5% TF=   0.85 err=2.99e-06 rms=1.09e-06 PASS
+    k19 smallm-32x64    0.3594 ms var=  8.2% TF=   0.75 err=2.99e-06 rms=1.09e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=16 match=exact_measured pred=0.1274 ms measured=0.1269 ms err=0.36% fastest=True ratio=1.000
+[validate] down-m128-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 0.4619 ms
+    k12 w4gemm-64x64    0.4619 ms var=  2.5% TF=   9.30 err=4.99e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    0.9265 ms var=  3.1% TF=   4.64 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.6042 ms var=  3.3% TF=   7.11 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=0.4596 ms measured=0.4619 ms err=0.50% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=0.4596 ms measured=0.4619 ms err=0.50% fastest=True ratio=1.000
+[validate] down-m128-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 0.6344 ms
+    k18 smallm-16x64    1.3420 ms var=  3.3% TF=   3.20 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    0.6344 ms var=  5.2% TF=   6.77 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=0.6344 ms measured=0.6344 ms err=0.01% fastest=True ratio=1.000
+[validate] down-m512-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 1.3060 ms
+    k12 w4gemm-64x64    1.3060 ms var=  1.9% TF=  13.15 err=4.99e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    2.3655 ms var=  2.1% TF=   7.26 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    1.5474 ms var=  3.0% TF=  11.10 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=1.2962 ms measured=1.3060 ms err=0.75% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=1.2962 ms measured=1.3060 ms err=0.75% fastest=True ratio=1.000
+[validate] down-m512-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 2.0532 ms
+    k18 smallm-16x64    3.3356 ms var=  2.0% TF=   5.15 err=4.99e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    2.0532 ms var=  4.9% TF=   8.37 err=4.99e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=2.0279 ms measured=2.0532 ms err=1.23% fastest=True ratio=1.000
+[validate] down-m2048-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 5.0286 ms
+    k12 w4gemm-64x64    5.0286 ms var=  3.5% TF=  13.67 err=5.94e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64    8.2832 ms var=  0.6% TF=   8.30 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    5.5130 ms var=  2.0% TF=  12.47 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=5.0226 ms measured=5.0286 ms err=0.12% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=5.0226 ms measured=5.0286 ms err=0.12% fastest=True ratio=1.000
+[validate] down-m2048-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 6.8837 ms
+    k18 smallm-16x64   11.3321 ms var=  0.6% TF=   6.06 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64    6.8837 ms var=  2.0% TF=   9.98 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=6.8795 ms measured=6.8837 ms err=0.06% fastest=True ratio=1.000
+[validate] down-m4096-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 12.1198 ms
+    k12 w4gemm-64x64   12.1198 ms var= 20.7% TF=  11.34 err=5.94e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64   18.5176 ms var= 11.9% TF=   7.42 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   12.5097 ms var= 14.4% TF=  10.99 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=10.0003 ms measured=12.1198 ms err=17.49% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=10.0003 ms measured=12.1198 ms err=17.49% fastest=True ratio=1.000
+[validate] down-m4096-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 15.2847 ms
+    k18 smallm-16x64   24.7914 ms var=  2.2% TF=   5.54 err=5.94e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   15.2847 ms var=  5.9% TF=   8.99 err=5.94e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=14.8682 ms measured=15.2847 ms err=2.72% fastest=True ratio=1.000
+[validate] down-m8192-n2048-k8192-mode1-transposed: candidates=3 fastest=k12 w4gemm-64x64 19.9929 ms
+    k12 w4gemm-64x64   19.9929 ms var=  0.7% TF=  13.75 err=6.10e-06 rms=1.10e-06 PASS
+    k18 smallm-16x64   32.6875 ms var=  0.4% TF=   8.41 err=6.10e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   21.9484 ms var=  0.6% TF=  12.52 err=6.10e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: kid=12 match=exact_measured pred=19.9969 ms measured=19.9929 ms err=0.02% fastest=True ratio=1.000
+    planner[allow_experimental]: kid=12 match=exact_measured pred=19.9969 ms measured=19.9929 ms err=0.02% fastest=True ratio=1.000
+[validate] down-m8192-n2048-k8192-mode1-row_major: candidates=2 fastest=k19 smallm-32x64 34.5916 ms
+    k18 smallm-16x64   51.4850 ms var=  3.1% TF=   5.34 err=6.10e-06 rms=1.10e-06 PASS
+    k19 smallm-32x64   34.5916 ms var=  3.0% TF=   7.95 err=6.10e-06 rms=1.10e-06 PASS
+    planner[embedded_only]: rejected rc=-1
+    planner[allow_experimental]: kid=19 match=exact_measured pred=27.2065 ms measured=34.5916 ms err=21.35% fastest=True ratio=1.000
+[validate] finished projection down in 72.3s (total candidates so far 423)
+[validate] sweep done: 90 workloads, 423 candidate measurements, exactness=PASS, elapsed=72.3s
+[layer] transposed embedded_only      m=   1: kids=[13, 13, 13, 13, 13] cumulative=0.2968 ms var=26.2% isolated_sum=0.3325 ms
+[layer] transposed embedded_only      m=   2: kids=[13, 13, 13, 13, 13] cumulative=0.3420 ms var=25.2% isolated_sum=0.3744 ms
+[layer] transposed embedded_only      m=   4: kids=[13, 13, 13, 13, 13] cumulative=0.5657 ms var=18.9% isolated_sum=0.6752 ms
+[layer] transposed embedded_only      m=   8: kids=[12, 12, 12, 12, 12] cumulative=0.8466 ms var=3.3% isolated_sum=0.8878 ms
+[layer] transposed embedded_only      m= 128: kids=[12, 12, 12, 12, 12] cumulative=1.4311 ms var=4.4% isolated_sum=1.4731 ms
+[layer] transposed embedded_only      m= 512: kids=[12, 12, 12, 12, 12] cumulative=4.7982 ms var=0.6% isolated_sum=4.7462 ms
+[layer] transposed embedded_only      m=2048: kids=[12, 12, 12, 12, 12] cumulative=18.6014 ms var=0.4% isolated_sum=18.2544 ms
+[layer] transposed embedded_only      m=4096: kids=[12, 12, 12, 12, 12] cumulative=36.6785 ms var=0.2% isolated_sum=38.4332 ms
+[layer] transposed embedded_only      m=8192: kids=[12, 12, 12, 12, 12] cumulative=73.0093 ms var=0.3% isolated_sum=72.9333 ms
+[layer] transposed allow_experimental m=   1: kids=[13, 13, 13, 13, 13] cumulative=0.3036 ms var=2.7% isolated_sum=0.3325 ms
+[layer] transposed allow_experimental m=   2: kids=[13, 13, 14, 14, 14] cumulative=0.3290 ms var=2.7% isolated_sum=0.3578 ms
+[layer] transposed allow_experimental m=   4: kids=[13, 16, 14, 14, 15] cumulative=0.3909 ms var=2.2% isolated_sum=0.4163 ms
+[layer] transposed allow_experimental m=   8: kids=[15, 14, 14, 14, 16] cumulative=0.4162 ms var=3.2% isolated_sum=0.4481 ms
+[layer] transposed allow_experimental m= 128: kids=[12, 12, 12, 12, 12] cumulative=1.4241 ms var=1.0% isolated_sum=1.4731 ms
+[layer] transposed allow_experimental m= 512: kids=[12, 12, 12, 12, 12] cumulative=4.7769 ms var=0.5% isolated_sum=4.7462 ms
+[layer] transposed allow_experimental m=2048: kids=[12, 12, 12, 12, 12] cumulative=18.5689 ms var=0.7% isolated_sum=18.2544 ms
+[layer] transposed allow_experimental m=4096: kids=[12, 12, 12, 12, 12] cumulative=36.6988 ms var=0.3% isolated_sum=38.4332 ms
+[layer] transposed allow_experimental m=8192: kids=[12, 12, 12, 12, 12] cumulative=72.9883 ms var=0.3% isolated_sum=72.9333 ms
+[layer] row_major  embedded_only      m=   1: kids=[13, 13, 13, 13, 13] cumulative=0.1995 ms var=3.6% isolated_sum=0.2271 ms
+[layer] row_major  embedded_only      m=   2: kids=[13, 13, 13, 13, 13] cumulative=0.2554 ms var=4.7% isolated_sum=0.2816 ms
+[layer] row_major  embedded_only      m=   4: kids=[13, 13, 13, 13, 13] cumulative=0.5081 ms var=2.5% isolated_sum=0.6378 ms
+[layer] row_major  embedded_only      m=   8: rejected_by_policy
+[layer] row_major  embedded_only      m= 128: rejected_by_policy
+[layer] row_major  embedded_only      m= 512: rejected_by_policy
+[layer] row_major  embedded_only      m=2048: rejected_by_policy
+[layer] row_major  embedded_only      m=4096: rejected_by_policy
+[layer] row_major  embedded_only      m=8192: rejected_by_policy
+[layer] row_major  allow_experimental m=   1: kids=[13, 13, 13, 13, 13] cumulative=0.2003 ms var=21.8% isolated_sum=0.2271 ms
+[layer] row_major  allow_experimental m=   2: kids=[13, 13, 13, 13, 16] cumulative=0.2556 ms var=1.8% isolated_sum=0.2798 ms
+[layer] row_major  allow_experimental m=   4: kids=[13, 14, 13, 13, 16] cumulative=0.3302 ms var=1.2% isolated_sum=0.3487 ms
+[layer] row_major  allow_experimental m=   8: kids=[15, 14, 14, 14, 16] cumulative=0.4008 ms var=5.3% isolated_sum=0.4345 ms
+[layer] row_major  allow_experimental m= 128: kids=[19, 19, 19, 19, 19] cumulative=2.0907 ms var=3.8% isolated_sum=2.0887 ms
+[layer] row_major  allow_experimental m= 512: kids=[19, 19, 19, 19, 19] cumulative=6.9597 ms var=2.4% isolated_sum=6.8452 ms
+[layer] row_major  allow_experimental m=2048: kids=[19, 19, 19, 19, 19] cumulative=26.0346 ms var=1.1% isolated_sum=24.3358 ms
+[layer] row_major  allow_experimental m=4096: kids=[19, 19, 19, 19, 19] cumulative=49.7412 ms var=1.1% isolated_sum=49.7575 ms
+[layer] row_major  allow_experimental m=8192: kids=[19, 19, 19, 19, 19] cumulative=97.0159 ms var=0.3% isolated_sum=103.4833 ms
+wrote report C:\Users\rr\Desktop\sources\bloodplugs\docs\w4a16-transformer-validation-report.json
+SUMMARY[embedded_only]: valid=60 rejected=30 exact=60 unmeasured=0 fastest_kernel=47 within1pct=47 median_err=0.926170150762283 max_err=37.62143640873739 median_ratio=1.0 max_ratio=3.7154786829243163
+SUMMARY[embedded_only/decode]: valid=35 rejected=5 exact=35 unmeasured=0 fastest_kernel=22 within1pct=22 median_err=1.3900535083624221 max_err=37.62143640873739 median_ratio=1.0 max_ratio=3.7154786829243163
+SUMMARY[embedded_only/prefill]: valid=25 rejected=25 exact=25 unmeasured=0 fastest_kernel=25 within1pct=25 median_err=0.35000594707562754 max_err=17.4876010609238 median_ratio=1.0 max_ratio=1.0
+SUMMARY[allow_experimental]: valid=90 rejected=0 exact=90 unmeasured=0 fastest_kernel=86 within1pct=88 median_err=0.6654674681386266 max_err=37.62143640873739 median_ratio=1.0 max_ratio=1.101180097297818
+SUMMARY[allow_experimental/decode]: valid=40 rejected=0 exact=40 unmeasured=0 fastest_kernel=36 within1pct=38 median_err=1.3098652129578205 max_err=37.62143640873739 median_ratio=1.0 max_ratio=1.101180097297818
+SUMMARY[allow_experimental/prefill]: valid=50 rejected=0 exact=50 unmeasured=0 fastest_kernel=50 within1pct=50 median_err=0.3059886559123681 max_err=21.349286169576907 median_ratio=1.0 max_ratio=1.0
+SUMMARY[fastest_wins]: {'12': 25, '13': 22, '14': 11, '15': 2, '16': 5, '19': 25}
+phase validate complete in 98.1s, exactness=PASS
