@@ -1,0 +1,5 @@
+Package {
+    name: "rdna2_llm_reference"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["rdna2_llm_blood_reference_abi"] }
+}

@@ -907,6 +907,10 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 
 ---
 
+### Standalone RDNA2 LLM Kernel Pack (Phase 0 — ABI, build and operator path evaluation)
+
+New standalone, engine-independent ROCm/HIP library under [`rdna2-llm-kernels/`](rdna2-llm-kernels/) with no Blood compiler/runtime dependency; BloodPlugs remains reference/regression baseline and all protected files are untouched. Phase 0 completed: source audit/reuse map (`docs/SOURCE_AUDIT_AND_REUSE_MAP.md`), protected-file hashes (`docs/PROTECTED_FILES.md`), versioned C ABI v1 (`include/rdna2_llm/*.h`, `docs/API.md`), format/numerics contracts (`docs/FORMAT_SUPPORT.md`, `docs/NUMERICS.md`), per-operator optimal RDNA2 path/extension evaluation (`docs/KERNEL_CATALOGUE.md`), Blood capability assessment (`docs/BLOOD_ASSESSMENT.md`), and task ledger (`docs/TASK_LEDGER.md`). Standalone CMake/Ninja build with ROCm clang produces `rdna2_llm_kernels.dll` (22.5 KB), C99/C++17 consumer tests and a gfx1031 vector-add smoke kernel; device query reports `AMD Radeon RX 6700 XT` `gfx1031` wavefront 32, CUs 20; C/C++ tests and standalone-dependency check PASS (`docs/PHASE0_BUILD_TEST_OUTPUT.txt`). Optional pure-Blood reference adapter (`adapters/blood_reference`, 3/3 tests pass, check/lint clean, cdylib built) demonstrates Blood feasibility for host/reference logic; device kernels remain pure HIP/ROCm (Blood 0.0.25 has no AMDGPU kernel backend). No operator kernels are implemented yet; all return `RDNA2_ERR_UNSUPPORTED` and registry records are `PLANNED`; Phase 1 matrix extraction is next per the task ledger. Plan doc: `docs/RDNA2-LLM-KERNEL-PACK-PLAN.md`.
+
 ## Repository layout
 
 | Path | Purpose |
@@ -989,6 +993,7 @@ The W4A16 execution family is now callable through the plugin C ABI while the pr
 | `docs/W4A16-ERROR-PROPAGATION-INVESTIGATION.md`, `docs/w4a16-error-propagation-*.json/.csv/.log`, `docs/w4a16-error-propagation.schema.json`, `docs/w4a16-v1-v5-evidence-matrix.md`, `docs/w4a16-hypothesis-feasibility.md`, `data/error-propagation/` | Post-v5 W4A16 error-propagation diagnostic on D1 (TinyStoriesV2) with all-layer/projection/residual capture, parity, frequency analysis and sealed D2 (Dolly 15k); distributed accumulation across layers, no localized low-cost remedy, W4A16 research frozen |
 | `docs/W4A16-RESEARCH-FREEZE.md`, `docs/W4A16-FUTURE-QUANTISATION-RESEARCH.md` | W4A16 research freeze/no-promotion decision with preserved hashes and reopen conditions; research-only future quantisation directions (no implementation) |
 | `docs/PRODUCTION-INT4-C8-BENCHMARK.md`, `docs/production-int4-c8-report.json`, `docs/production-int4-c8-report.schema.json`, `docs/production-int4-c8-output.txt` | Production INT4 c8 end-to-end model validation/performance baseline (protocol v1): numerical correctness, PPL baseline, prefill/decode timings, kernel c8 TOPS, VRAM/memory; production unchanged, no quality promotion |
+| `rdna2-llm-kernels/`, `docs/RDNA2-LLM-KERNEL-PACK-PLAN.md` | Standalone RDNA2 LLM kernel pack (Phase 0 complete): C ABI v1, capability/format registry catalogue, CMake/Ninja build without Blood, C/C++ consumers, gfx1031 device query/vector-add smoke, source audit/reuse map, optimal operator paths/extensions evaluation and task ledger; optional Blood reference adapter |
 | `data/wikitext-2/` | Held-out WikiText-2 test split (`test.txt`, SHA-256 `d790b833…`) + provenance/README; tokenized cache is git-ignored and reproducible |
 | `docs/i4-*.txt`, `docs/scmu-experiment-output.txt`, `docs/test-dll-output.txt` | Raw measured logs referenced above |
 | `build/` | Generated DLL, header, import lib, hsaco, assembly (git-ignored; rebuilt by `tools/*.ps1`) |
